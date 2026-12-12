@@ -76,7 +76,12 @@ fn default_avatar_max() -> u64 {
 
 /// TOML sekcia `[media]` — **voliteľná**; jej absencia znamená defaulty
 /// (spätná kompatibilita: starý `node.toml` bez sekcie sa naďalej spustí).
+///
+/// WI-84 nález 2: `deny_unknown_fields` — preklep kľúča **vnútri** sekcie
+/// (`max_upload_bytez`) sa nesmie ticho ignorovať; uzol s ním nesmie
+/// naskočiť na východzich hodnotách kvót.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MediaConfig {
     /// Max veľkosť jedného uploadu v bajtoch.
     #[serde(default = "default_max_upload")]
@@ -249,10 +254,13 @@ async fn upload_media(
         return Err(ApiError::bad_request("telo uploadu je prázdne"));
     }
     if size > state.rt.max_upload_bytes {
-        return Err(ApiError::payload_too_large(format!(
-            "upload {size} B prekráča limit {} B",
-            state.rt.max_upload_bytes
-        )));
+        // WI 95 b3: 413 ide do coded obálky s kódom a s `limit_bytes`
+        // = strop, ktorý zasiahol (sem sa dostane len telo pod stropom
+        // limitnej vrstvy — nad ním odpovie vrstva, nie táto stráž).
+        return Err(ApiError::payload_too_large_coded(
+            format!("upload {size} B prekráča limit {} B", state.rt.max_upload_bytes),
+            state.rt.max_upload_bytes,
+        ));
     }
 
     // 4) Kvota na účet: súčet neexpirovaných + tento upload nesmie preliezť strop.
@@ -483,9 +491,12 @@ fn cover_gate(
     }
 }
 
-/// `PUT /channels/{id}/cover` — raw bajty + `Content-Type: image/jpeg|png`
-/// + Bearer. Jeden atomický request: neexistuje stav „nahraté, ešte
-/// nepripojené“ (doc 24). Kódy: 400 zlé id · 401 · 404 kanál · 413 nad
+// MYHSN-117 (doc_lazy_continuation): riadok doc komentára nesmie začínať
+// `+` — markdown by z toho urobil zoznam a nasledujúce riadky sú potom
+// „lazy continuation“ bez odsadenia. `+ Bearer` patrí na koniec predchádzajúceho riadku.
+/// `PUT /channels/{id}/cover` — raw bajty + `Content-Type: image/jpeg|png` + Bearer.
+/// Jeden atomický request: neexistuje stav „nahraté, ešte nepripojené“
+/// (doc 24). Kódy: 400 zlé id · 401 · 404 kanál · 413 nad
 /// `cover_max_bytes` · 415 typ/magic nesedí.
 ///
 /// **F14c (MYHSN-58):** v group kanáli pribúda 403 `not_channel_admin` —
@@ -517,10 +528,11 @@ async fn put_cover(
         return Err(ApiError::bad_request("telo je prázdne"));
     }
     if size > state.rt.cover_max_bytes {
-        return Err(ApiError::payload_too_large(format!(
-            "obálka {size} B prekráča limit {} B.",
-            state.rt.cover_max_bytes
-        )));
+        // WI 95 b3: coded obálka + `limit_bytes` (strop obálky kanála).
+        return Err(ApiError::payload_too_large_coded(
+            format!("obálka {size} B prekráča limit {} B.", state.rt.cover_max_bytes),
+            state.rt.cover_max_bytes,
+        ));
     }
     let (mime, cleaned) = validate_and_clean(&headers, &body)?;
 
@@ -533,10 +545,12 @@ async fn put_cover(
         let res = store.put_channel_cover(
             &channel,
             &account,
-            &id,
-            mime,
-            cleaned.len() as i64,
-            &hash,
+            &crate::store::NewCoverBlob {
+                media_id: &id,
+                mime,
+                size: cleaned.len() as i64,
+                hash: &hash,
+            },
             now,
         );
         // DB zlyhal → nový súbor osirel, zmazeme ho (inak by tiekol disk)
@@ -625,10 +639,11 @@ async fn put_avatar(
         return Err(ApiError::bad_request("telo je prázdne"));
     }
     if size > state.rt.avatar_max_bytes {
-        return Err(ApiError::payload_too_large(format!(
-            "avatar {size} B prekráča limit {} B.",
-            state.rt.avatar_max_bytes
-        )));
+        // WI 95 b3: coded obálka + `limit_bytes` (strop avataru).
+        return Err(ApiError::payload_too_large_coded(
+            format!("avatar {size} B prekráča limit {} B.", state.rt.avatar_max_bytes),
+            state.rt.avatar_max_bytes,
+        ));
     }
     let (mime, cleaned) = validate_and_clean(&headers, &body)?;
 
@@ -734,10 +749,11 @@ pub fn sweep_orphans(shared: &SharedStore, rt: &MediaRuntime) -> SweepReport {
         store.all_media_ids().unwrap_or_default().into_iter().collect()
     };
     for (id, path) in &files {
-        if !known.contains(id) {
-            if std::fs::remove_file(path).is_ok() {
-                report.orphan_files += 1;
-            }
+        // MYHSN-117 (collapsible_if): zlúčené cez `&&`. Poradie vyhodnocovania
+        // short-circuit zachováva pôvodné správanie: `contains` je bez vedľajších
+        // účinkov a `remove_file` sa volá len pre siroty, presne ako predtým.
+        if !known.contains(id) && std::fs::remove_file(path).is_ok() {
+            report.orphan_files += 1;
         }
     }
     // trvalé riadky bez ukazovateľa (vrátane ich súborov)
@@ -839,7 +855,8 @@ mod tests {
         assert_eq!(&*got, &payload[..], "stiahnuté bajty sedia s uploadom");
     }
 
-    /// (b) Nad limitom jedného uploadu → 413.
+    /// (b) Nad limitom jedného uploadu → 413 v coded obálke s
+    /// `limit_bytes` = stropom uploadu (WI 95 b3).
     #[tokio::test]
     async fn oversize_upload_is_413() {
         let tmp = TempDir::new("oversize");
@@ -852,6 +869,20 @@ mod tests {
         let req = post_media(&token, &big);
         let resp = router.oneshot(req).await.unwrap();
         assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        // WI 95 b3: aj táto stráž ide do našej obálky — meno kódu a strop,
+        // ktorý zasiahol (16 B), nie globálny strop tela.
+        let body = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&body).expect("413 v JSON obálke");
+        assert_eq!(
+            v["code"].as_str().unwrap_or(""),
+            "payload_too_large",
+            "meno stráže: {body:?}"
+        );
+        assert_eq!(
+            v["limit_bytes"].as_u64(),
+            Some(16),
+            "limit_bytes = strop uploadu, nie globálny strop tela"
+        );
     }
 
     /// (c) Kvota na účet → druhý upload nad strop dostane 507.
@@ -1399,7 +1430,16 @@ mod tests {
             s.put_account_avatar(&acc, "row-kept", "image/png", 5, &[0x22; 32], 1)
                 .unwrap();
             // sirota riadok triedy 2 priamo (kanál/účet naň neukazuje)
-            s.insert_media_row_raw("row-orphan", &acc, 5, &[0x11; 32], 1, i64::MAX, 2, Some("image/jpeg"))
+            s.insert_media_row_raw(&crate::store::MediaRowRaw {
+                id: "row-orphan",
+                account_id: &acc,
+                size: 5,
+                hash: &[0x11; 32],
+                created_at: 1,
+                expires_at: i64::MAX,
+                class: 2,
+                mime: Some("image/jpeg"),
+            })
                 .unwrap();
         }
         std::fs::write(blob_path(&rt, "row-orphan"), b"x").unwrap();

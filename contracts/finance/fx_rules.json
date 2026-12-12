@@ -1,0 +1,304 @@
+{
+  "endpoint": "POST /m/finance/books/{book_id}/transfers",
+  "pripady": [
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "a_rovnaka_mena_bez_fx",
+      "nohy": [
+        {
+          "amount_minor": "-1000",
+          "currency_scale": 2,
+          "kniha": "<kniha_zdroj>",
+          "rola": "zdroj",
+          "ucet": "<ucet_A_EUR_scale2>"
+        },
+        {
+          "amount_minor": "1000",
+          "currency_scale": 2,
+          "kniha": "<kniha_ciel>",
+          "rola": "ciel",
+          "ucet": "<ucet_B_EUR_scale2>"
+        }
+      ],
+      "popis": "oba účty EUR (mierka 2), bez fx_rate/fx_pair → 201; zdrojová noha je záporná, cieľová kladná (D-35)",
+      "pridane_nohy": 2,
+      "request": {
+        "account_id": "<ucet_A_EUR_scale2>",
+        "amount": "10.00",
+        "date": "2026-03-10",
+        "to_account_id": "<ucet_B_EUR_scale2>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": 2,
+      "scale_to": 2,
+      "skutocny_kod": null,
+      "skutocny_status": 201
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "b_rovnaka_mena_poslany_kurz",
+      "nohy": [],
+      "popis": "oba účty EUR a predsa fx_rate + fx_pair → 422 fx_rate_unneeded; uzol to netlčí a nič nezapíše",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_EUR_scale2>",
+        "amount": "10.00",
+        "date": "2026-03-10",
+        "fx_pair": "EUR/EUR",
+        "fx_rate": "1.00",
+        "to_account_id": "<ucet_B_EUR_scale2>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_rate_unneeded",
+      "skutocny_status": 422
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "c_rzne_meny_bez_kurzu",
+      "nohy": [],
+      "popis": "JPY (0) → BTC (8) bez fx_rate → 422 rate_unavailable; žiadny predvolený kurz, žiadna noha",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "rate_unavailable",
+      "skutocny_status": 422
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "d1_kurz_bez_paru",
+      "nohy": [],
+      "popis": "JPY → BTC s fx_rate ale bez fx_pair → 422 fx_pair_mismatch; pár dáva kurzu smer",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_rate": "0.00000125",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_pair_mismatch",
+      "skutocny_status": 422
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "d2_prehodeny_par",
+      "nohy": [],
+      "popis": "fx_pair BTC/JPY pri prevode JPY → BTC → 422 fx_pair_mismatch; prehodený smer sa neodpustí",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_pair": "BTC/JPY",
+        "fx_rate": "0.00000125",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_pair_mismatch",
+      "skutocny_status": 422
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "e1_nulovy_kurz",
+      "nohy": [],
+      "popis": "fx_rate \"0\" → 400 fx_rate_invalid; nulový kurz by zmazal hodnotu oboch nôh",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/BTC",
+        "fx_rate": "0",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_rate_invalid",
+      "skutocny_status": 400
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "e2_zaporny_kurz",
+      "nohy": [],
+      "popis": "fx_rate \"-1.50\" → 400 fx_rate_invalid; záporný kurz nie je výsledok, je to chyba dopytu",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/BTC",
+        "fx_rate": "-1.50",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_rate_invalid",
+      "skutocny_status": 400
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "e3_nekanonicky_kurz_exponent",
+      "nohy": [],
+      "popis": "fx_rate \"1e5\" → 400 fx_rate_invalid; exponent nie je kanonický desatinný text (D-68)",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/BTC",
+        "fx_rate": "1e5",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_rate_invalid",
+      "skutocny_status": 400
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "e4_nekanonicky_kurz_text",
+      "nohy": [],
+      "popis": "fx_rate \"abc\" → 400 fx_rate_invalid; nie je to číslo vôbec",
+      "pridane_nohy": 0,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "1000",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/BTC",
+        "fx_rate": "abc",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": null,
+      "scale_to": null,
+      "skutocny_kod": "fx_rate_invalid",
+      "skutocny_status": 400
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "f1_jpy0_na_eur2_polovica_od_nuly",
+      "nohy": [
+        {
+          "amount_minor": "-100",
+          "currency_scale": 0,
+          "kniha": "<kniha_zdroj>",
+          "rola": "zdroj",
+          "ucet": "<ucet_A_JPY_scale0>"
+        },
+        {
+          "amount_minor": "63",
+          "currency_scale": 2,
+          "kniha": "<kniha_ciel>",
+          "rola": "ciel",
+          "ucet": "<ucet_B_EUR_scale2>"
+        }
+      ],
+      "popis": "JPY (mierka 0) → EUR (mierka 2), 100 × 0.00625 = 62,5 minor → 63 (round_half_away_from_zero, nie dole)",
+      "pridane_nohy": 2,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "100",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/EUR",
+        "fx_rate": "0.00625",
+        "to_account_id": "<ucet_B_EUR_scale2>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": 0,
+      "scale_to": 2,
+      "skutocny_kod": null,
+      "skutocny_status": 201
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "f2_eur2_na_btc8",
+      "nohy": [
+        {
+          "amount_minor": "-10000",
+          "currency_scale": 2,
+          "kniha": "<kniha_zdroj>",
+          "rola": "zdroj",
+          "ucet": "<ucet_A_EUR_scale2>"
+        },
+        {
+          "amount_minor": "125000",
+          "currency_scale": 8,
+          "kniha": "<kniha_ciel>",
+          "rola": "ciel",
+          "ucet": "<ucet_B_BTC_scale8>"
+        }
+      ],
+      "popis": "EUR (mierka 2) → BTC (mierka 8), 100.00 × 0.0000125 = 125000 minor; mierka je z účtu, nie predvoľba 2",
+      "pridane_nohy": 2,
+      "request": {
+        "account_id": "<ucet_A_EUR_scale2>",
+        "amount": "100.00",
+        "date": "2026-03-10",
+        "fx_pair": "EUR/BTC",
+        "fx_rate": "0.0000125",
+        "to_account_id": "<ucet_B_BTC_scale8>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": 2,
+      "scale_to": 8,
+      "skutocny_kod": null,
+      "skutocny_status": 201
+    },
+    {
+      "endpoint_kniha": "<kniha_zdroj>",
+      "id": "f3_zaporny_prevod_polovica_od_nuly",
+      "nohy": [
+        {
+          "amount_minor": "100",
+          "currency_scale": 0,
+          "kniha": "<kniha_zdroj>",
+          "rola": "zdroj",
+          "ucet": "<ucet_A_JPY_scale0>"
+        },
+        {
+          "amount_minor": "-63",
+          "currency_scale": 2,
+          "kniha": "<kniha_ciel>",
+          "rola": "ciel",
+          "ucet": "<ucet_B_EUR_scale2>"
+        }
+      ],
+      "popis": "JPY → EUR so sumou -100 × 0.00625 = -62,5 minor → -63 (od nuly, nie dole); nohy prehodia znamienko (D-35)",
+      "pridane_nohy": 2,
+      "request": {
+        "account_id": "<ucet_A_JPY_scale0>",
+        "amount": "-100",
+        "date": "2026-03-10",
+        "fx_pair": "JPY/EUR",
+        "fx_rate": "0.00625",
+        "to_account_id": "<ucet_B_EUR_scale2>",
+        "to_book_id": "<kniha_ciel>"
+      },
+      "scale_from": 0,
+      "scale_to": 2,
+      "skutocny_kod": null,
+      "skutocny_status": 201
+    }
+  ],
+  "sumy": "amount_minor je reťazec v najmenších jednotkách (D-68/D-75); mierku nôh nesie scale_from/scale_to, zmerané z currency_scale tej istej odpovede (WI 116)",
+  "test": "crates/node/tests/finance_wi370_fx_contracts.rs",
+  "vysvetlenie": "Každý `skutocny_status`, `skutocny_kod`, suma nohy aj `currency_scale` v `pripadoch` je ZMERANÝ zo živého handlera testom `wi370_fixtura_fx_pravidiel_zmerana_z_live_handlera` (crates/node/tests/finance_wi370_fx_contracts.rs, write_or_compare) — nie je prepísaný z karty ani z prózy `pozor_fx`. Sumy sa čítajú z `amount_minor` odpovede GET /m/finance/books/{book_id}/transactions, lebo potvrdenie prevodu žiadnu sumu nesie (D-68/D-75).",
+  "zdroj_rozhodnutia": "WI 370 (FE testy merajú FX pravidlá len voči próze `pozor_fx` v contracts/finance/transfer.json), WI 90 F18 FX rez 1 (kurz je súčasť operácie), D-35 (jediné zaokrúhlenie round_half_away_from_zero, mierka z účtu), D-68/D-75 (suma reťazcom v najmenších jednotkách), D-69 (BE fixtúra je zdroj pravdy, FE si ju vendoruje)"
+}

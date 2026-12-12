@@ -1,0 +1,27 @@
+{
+  "account_id": "<account_id>",
+  "applied": 3,
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "currency_scale": 2,
+  "detected_bank": null,
+  "detected_format": "csv",
+  "duplicate_rows_skipped": 0,
+  "file_fingerprint": "757610ada2b24ed5a2745388eb1e528925352ca40cdad8c98d652df46487447a",
+  "limit_bytes": 33554432,
+  "not_imported": {},
+  "ops_total": 3,
+  "per_table": {
+    "fin_transaction": 3
+  },
+  "period_overlap": {
+    "existing_in_range": 0,
+    "from": "2026-01-05",
+    "relaxed_matches": [],
+    "to": "2026-01-07"
+  },
+  "rows_total": 3,
+  "rules_learned": 0,
+  "size_bytes": 180,
+  "skipped_already_applied": 0
+}

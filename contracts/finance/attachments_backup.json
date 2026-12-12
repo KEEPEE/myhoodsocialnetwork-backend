@@ -1,0 +1,20 @@
+{
+  "archive_id": "<archive_id>",
+  "attachments_bytes": "58",
+  "attachments_count": "2",
+  "book_id": "<book_id>",
+  "checksum": "<checksum>",
+  "entry_count": 1,
+  "format_version": 1,
+  "missing_blobs": [
+    {
+      "attachment_id": "<attachment_id_beta>",
+      "media_id": "<media_id_beta>",
+      "name": "fix-beta.pdf",
+      "reason": "blob_file_missing",
+      "size": "29",
+      "tx_id": "<tx_id>"
+    }
+  ],
+  "size": 492
+}

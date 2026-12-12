@@ -1,0 +1,45 @@
+{
+  "zdroj_rozhodnutia": "WI 168 (MYHSN-80 — `category_update`), D-74 (request fixtures sú zmluva, nie komentár), D-37 (tvar validuje tou istou vetvou WS aj REST: `categories::validate_shape` / `categories::name_of`)",
+  "vysvetlenie": "Request fixture poľa `name` pri **premenovaní** kategórie. Každý príklad sa **prehraje proti skutočnému handleru** (test `wi168_request_fixtury_rename_drzia_skutočný_handler`), takže toto nie je opis pravidiel, ale overiteľná zmluva: ak uzol zmení hranicu alebo kód, test sčervenie.",
+  "namespace_adresar": "contracts/finance/requests/category_rename/ — D-74 test peňažných fixtures (`contracts/finance/requests/*.json`) vyžaduje od každého súboru kľúč `field`. Nepeňažná fixture vedľa nich by ten test rozstrelila; adresárový namespace je zámok (rovnaké ako requests/payees/ z WI 124 a requests/categories/ z WI 56). **Nie** v requests/categories/: tie prehráva test `wi56_request_fixtures_držia_skutočný_handler` proti `POST …/categories` (create) a iné pravidlo by tam falošne zlyhalo.",
+  "endpoint": "PUT /m/finance/books/{book_id}/categories/{category_id}",
+  "pole": "name",
+  "pravidla": "1..200 znakov **po orezaní**, bez riadiacich znakov, medzery vnútri povolené. Unikátnosť sa nevyžaduje — kategórie rozlišuje strom (`path` z ID), nie meno; duplicitné meno bolo legálne už pred touto operáciou a nová uniqutnosť by sa aplikovala spätne na stromy, ktoré už duplikáty obsahujú (rozhodnutie #1788). Pravidlá sú **úmyselne identické** s `category_create` (`category_name.json`): D-37 zakazuje druhú kópiu validácie, takže obe cesty volajú `categories::name_of`.",
+  "pripady": [
+    {
+      "popis": "meno kategórie pri premenovaní — platné a neplatné hodnoty",
+      "valid": [
+        "Opravy a servis",
+        "Doprava a palivo",
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      ],
+      "invalid": [
+        {
+          "value": "",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "prazdne meno — kategória bez mena sa nedá vykresliť v strome ani exportovať"
+        },
+        {
+          "value": "    ",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "len medzery — po orezani je meno prazdne"
+        },
+        {
+          "value": "Riadok1\nRiadok2",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "riadiaci znak rozbije export aj vypis stromu"
+        },
+        {
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "201 znakov > MAX_NAME 200"
+        }
+      ]
+    }
+  ],
+  "pozor_kluc_navyse": "Test zámerné nepoužíva telo s kľúčom navyše — tie sú samostatné tvrdenia (`wi168_nezname_pole_422_unknown_field_a_nemeni_nic`, `wi168_expected_version_sa_prijat_nedostane_422`), lebo ich kód (`unknown_field`) vzniká na inej vrstve ako chyba poľa (`category_name`) a zmes by zakryla, ktorá vrstva rozhodla."
+}

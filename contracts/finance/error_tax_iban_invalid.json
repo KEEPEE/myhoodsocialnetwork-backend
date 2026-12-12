@@ -1,0 +1,4 @@
+{
+  "code": "tax_iban_invalid",
+  "error": "tax_iban_invalid: iban musi mat tvar ISO 13616 (2 velke pismena, 2 cislice, 4 az 30 alfanumerickych znakov, bez medzier) a sediaci checksum mod 97 (dostali sme '<iban>')"
+}

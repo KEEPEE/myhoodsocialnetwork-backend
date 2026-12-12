@@ -1,0 +1,21 @@
+{
+  "account_id": null,
+  "anchor_on": "2024-05-01",
+  "annual_rate": "0.055",
+  "asset_id": "<asset_id>",
+  "asset_type": "real_estate",
+  "closed_at": null,
+  "created_at": "<created_at>",
+  "created_by": "<created_by>",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "name": "Byt 3+1",
+  "note": "tehlovka, kolaudacia 1974",
+  "opened_on": "2024-05-01",
+  "policy_method": "compound",
+  "policy_mode": "appreciates",
+  "status": "open",
+  "trashed_at": null,
+  "value_minor": "15000000",
+  "version": 1
+}

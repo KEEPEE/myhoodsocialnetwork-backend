@@ -1,0 +1,17 @@
+{
+  "count": 1,
+  "has_more": false,
+  "limit": 100,
+  "payment_links": [
+    {
+      "amount_minor": "50000",
+      "created_at": "<created_at>",
+      "created_by": "<created_by>",
+      "invoice_id": "<invoice_id>",
+      "kind": "payment",
+      "link_id": "<link_id>",
+      "trashed_on": null,
+      "tx_id": "<tx_id>"
+    }
+  ]
+}

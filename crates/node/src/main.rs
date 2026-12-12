@@ -3,93 +3,14 @@
 //! Konfigurácia z TOML, logging tracing, otvorenie úložne a bind. Router
 //! stavia [`node::build_router`] (zdieľaný s integrnými testmi).
 
+//! Konfigurácia je v [`node::config`] (MYHSN-128): binárka aj integrné
+//! testy ju čítajú tým istým typom, takže test s reálnym TOMLom operátora
+//! testuje skutočný štart, nie repliku štruktúry.
+
 use axum::Router;
-use serde::Deserialize;
+use node::config::load_config;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-
-/// Konfigurácia uzla zo TOML súboru (D-29: konfigurácia mimo kódu).
-#[derive(Debug, Deserialize)]
-struct NodeConfig {
-    /// Adresa, na ktorej uzol počúva (default 0.0.0.0:8123 — pilot na vývojovom hostovi).
-    #[serde(default = "default_listen")]
-    listen: String,
-    /// Adresár s dátami (SQLite + media; B2).
-    #[serde(default = "default_data_dir")]
-    data_dir: String,
-    /// Sekcia `[media]` (B7/MYHSN-9, D-33): kvóty a TTL pominuteľných blobov.
-    /// **Voliteľná** — jej absencia znamená defaulty (spätná kompatibilita).
-    #[serde(default)]
-    media: node::media::MediaConfig,
-    /// Sekcia `[calls]` (F10a): hovory cez LiveKit SFU — `mode = off |
-    /// managed | external`. **Voliteľná** — absencia = `off`.
-    #[serde(default)]
-    calls: node::calls::CallsConfig,
-    /// Sekcia `[http]` (F12d, MYHSN-47): webové originy pre CORS a
-    /// pripustené `Origin` pri WebSocket handshate. **Voliteľná** —
-    /// absencia znamená defaulty [`node::cors::default_allowed_origins`]
-    /// (spätná kompatibilita: starý `node.toml` bez `[http]` naštartuje
-    /// a web funguje bez zásahu operátora).
-    #[serde(default)]
-    http: node::cors::HttpConfig,
-    /// Sekcia `[auth]` (F14a, MYHSN-56): politika registrácie a bootstrap
-    /// prvého admina. **Voliteľná** — absencia znamená `open` a žiadny
-    /// bootstrap, teda správanie presne ako pred F14a.
-    #[serde(default)]
-    auth: node::roles::AuthConfig,
-}
-
-fn default_listen() -> String {
-    "0.0.0.0:8123".to_string()
-}
-
-fn default_data_dir() -> String {
-    "./data".to_string()
-}
-
-impl Default for NodeConfig {
-    fn default() -> Self {
-        Self {
-            listen: default_listen(),
-            data_dir: default_data_dir(),
-            media: node::media::MediaConfig::default(),
-            calls: node::calls::CallsConfig::default(),
-            http: node::cors::HttpConfig::default(),
-            auth: node::roles::AuthConfig::default(),
-        }
-    }
-}
-
-impl NodeConfig {
-    /// Cesta k databázovému súboru uzla.
-    fn db_path(&self) -> PathBuf {
-        PathBuf::from(&self.data_dir).join("myhsn.db")
-    }
-}
-
-/// Načítaj konfiguráciu: cesta z env `MYHSN_NODE_CONFIG`, inak
-/// `config/node.toml` relatívne k CWD. Neexistujúci/neplatný súbor
-/// nepadá — použijú sa výchozie hodnoty a napíšeme to do logu.
-fn load_config() -> NodeConfig {
-    let path = std::env::var("MYHSN_NODE_CONFIG").unwrap_or_else(|_| "config/node.toml".into());
-    match std::fs::read_to_string(&path) {
-        Ok(text) => match toml::from_str::<NodeConfig>(&text) {
-            Ok(cfg) => {
-                tracing::info!(path = %path, listen = %cfg.listen, data_dir = %cfg.data_dir, "konfigurácia načítaná z TOML");
-                cfg
-            }
-            Err(e) => {
-                tracing::warn!(path = %path, error = %e, "neplatný TOML — používam výchozie hodnoty");
-                NodeConfig::default()
-            }
-        },
-        Err(_) => {
-            tracing::info!(path = %path, "súbor konfigurácie nenájdený — používam výchozie hodnoty");
-            NodeConfig::default()
-        }
-    }
-}
 
 #[tokio::main]
 async fn main() {
@@ -101,7 +22,33 @@ async fn main() {
         .with_target(false)
         .init();
 
-    let cfg = load_config();
+    // MYHSN-124: neplatný (existujúci) TOML = uzol neštartuje. Chyba ide
+    // na stderr aj do logu a proces končí nenulovo — nikdy nie s nulovým
+    // kódom, aby systemd/monitoring rozlíšil zlú konfiguráciu od úspechu.
+    //
+    // Návratový kód 78 = EX_CONFIG zo sysexits.h: štandardizovaný kód pre
+    // „chybu v konfiguračnom súbore“. Voľba pred `1`: 78 je zámerne
+    // odlišný od ostatných fatálnych ciest v tomto súbore (úloža/bind → 1),
+    // takže operátor a systemd (`SuccessExitStatus`, Condition*ExitCode)
+    // rozlíši „zlý TOML“ od prevádzkovej chyby bez čítania textu.
+    let cfg = match load_config() {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            tracing::error!(path = %e.path, error = %e.message, "neplatná konfigurácia — uzol neštartuje");
+            // aj na stderr: pri štarte mimo systemd (shell, CI) musí človek
+            // chybu vidieť bez ohľadu na RUST_LOG / formát tracingu.
+            eprintln!("myhsn-node: {e}");
+            std::process::exit(78);
+        }
+    };
+    // MYHSN-124 (krit. 2): efektívne `listen` a `data_dir` sa tlačia
+    // viditeľne hneď pri štarte — operátor hneď vidí, na čom uzol reálne
+    // beží, či už config prišiel zo súboru, alebo z východzích hodnôt.
+    tracing::info!(
+        listen = %cfg.listen,
+        data_dir = %cfg.data_dir,
+        "efektívna konfigurácia uzla (listen, data_dir)"
+    );
 
     // Úloža (B2): otvor SQLite, aplikuj migrácie, priprav zdieľaný stav.
     let db_path = cfg.db_path();
@@ -129,6 +76,15 @@ async fn main() {
         }
     }
 
+    // F17a (MYHSN-71, D-38): migrácie modulov **neprebiehajú** tu. Jadro
+    // naštartovalo (`user_version` migrácie bežia vnútri `Store::open`) a
+    // modulové migrácie viaže `node::modules::start_modules` na stavebník
+    // routeru — volá ho [`node::build_router_with_web`] nižšie, takže
+    // rovnaká inicializácia platí pre produkčný uzol aj pre integrné testy.
+    // Zlyhanie modulovej migrácie uzol **nezastaví**: modul dostane
+    // `state = error`, zostane vypnutý a uzol slúži ďalej (rovnako tak
+    // „modul je novší než binárka“).
+
     // F14a (MYHSN-56): systémový kanál auditu rolí + bootstrap prvého
     // admina. Kanál vytvoríme raz (idempotentné, id držíme v meta — O5);
     // bootstrap povýši účet z `[auth] bootstrap_admin`, ak uzol ešte
@@ -143,6 +99,19 @@ async fn main() {
                 )
             }
             Err(e) => tracing::warn!(error = %e, "systémový kanál sa nedá pripraviť"),
+        }
+        // WI 102 (D-89): predvolený diskusný kanál „Všeobecné“. Apka
+        // systémový kanál skrýva, takže bez neho je domov na čerstvom uzle
+        // prázdny. Vznikne len ak uzol nemá žiadny diskusný kanál —
+        // idempotentné a aditívne, existujúce kanály sa nemenia
+        // (`Store::ensure_default_discussion_channel`).
+        match s.ensure_default_discussion_channel() {
+            Ok(Some(id)) => tracing::info!(
+                channel = %myhsn_core::record::to_hex(&id),
+                "predvolený diskusný kanál pripravený (WI 102)"
+            ),
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "predvolený diskusný kanál sa nedá pripraviť"),
         }
         if let Some(name) = cfg.auth.bootstrap_admin.as_deref() {
             match s.bootstrap_admin_at_startup(name) {
@@ -218,14 +187,46 @@ async fn main() {
     let (calls_state, calls_handle) =
         node::calls::CallsState::start(&cfg.calls, &cfg.data_dir, &cfg.listen, shared.clone());
 
+    // MYHSN-128: strop group kanálov na účet + rate-limit `POST /channels`.
+    // Brána je **jedna na uzol** (zdieľané klzné okná), čísla idú z
+    // `[channels]`; absencia sekcie = 50 / 10 / 20.
+    let gate = Arc::new(node::caps::CreateGate::new(cfg.channels.clone()));
+    tracing::info!(
+        max_group_channels_per_account = cfg.channels.max_group_channels_per_account,
+        create_per_minute_account = cfg.channels.create_per_minute_account,
+        create_per_minute_ip = cfg.channels.create_per_minute_ip,
+        "MYHSN-128: stropy tvorby kanálov aktívne ([channels])"
+    );
+
     // Router stavia lib (zhodný s integrnými testami): healthz, REST, WS,
-    // media + calls.
-    let app: Router = node::build_router_with_calls(
+    // media + calls + voliteľné servírovanie web apky ([web], MYHSN-147).
+    // MYHSN-147 (WI 584): web servírovanie je VOLITEĽNÉ — bez `[web] root`
+    // zostáva správanie uzla presne ako predtým (textový GET /, žiadne
+    // statické súbory). Log pri zapnutí je dôkaz pre operátora, na akej
+    // ceste apka beží; pri vypnutí je ticho (žiadna nová šumová vetva).
+    if cfg.web.is_enabled() {
+        let root = std::path::Path::new(&cfg.web.root);
+        if !root.is_dir() {
+            tracing::warn!(
+                root = %cfg.web.root,
+                "[web] root neexistuje alebo nie je adresár — statické súbory budú 404"
+            );
+        }
+        tracing::info!(
+            root = %cfg.web.root,
+            mount = %cfg.web.normalized_mount(),
+            "web serving zapnuté ([web]) — web apka aj API na jednom origine (MYHSN-147)"
+        );
+    }
+    let app: Router = node::build_router_with_web(
         shared,
         media_rt,
         calls_state,
         &cfg.http,
         Arc::new(cfg.auth),
+        node::modules::ModulesState::builtin(cfg.modules),
+        gate,
+        cfg.web,
     );
     // F12d (MYHSN-47): mriežka HTTP vrstvy patrí do štartovacieho logu —
     // je to dôkaz, aké originy uzol akceptuje (REST CORS aj WS `Origin`),
@@ -300,3 +301,9 @@ async fn shutdown_signal() {
         _ = term => {},
     }
 }
+
+// ---------------------------------------------------------------------------
+// MYHSN-124: konfigurácia uzla nesmie ticho spadnúť na východzie hodnoty.
+// Unit testy žijú v binárnom targete (NodeConfig je súkromný pre main.rs);
+// návratový kód procesu testuje integrný test `tests/config_hardfail.rs`.
+// ---------------------------------------------------------------------------

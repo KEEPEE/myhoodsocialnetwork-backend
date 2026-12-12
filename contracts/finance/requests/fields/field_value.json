@@ -1,0 +1,260 @@
+{
+  "zdroj_rozhodnutia": "F18f (MYHSN-81) + D-74 (request fixtures) + rozhodnutie na WI 57 (vlastné desatinné pole nie je mena)",
+  "vysvetlenie": "Každý príklad sa posiela do SKUTOČNÉHO handleru PUT /m/finance/books/{book}/fields/{field}/values a musí skončiť presne tým, čo tu stojí. Práve preto je súbor zmluva, nie poznámka: FE si ho vendoruje (test/contracts/finance/requests/) a FakeNode z nea dostáva vstupné semeno — vlastné regexy na peniaze vo faku sú zakázané (D-74).",
+  "op": "field_value_set",
+  "endpoint": "PUT /m/finance/books/{book_id}/fields/{field_id}/values",
+  "kod_chyby_formátu": "field_value_format",
+  "pozor": "field_value_format je ZÁMERNE odlišný kód od amount_format (D-75). amount_format patrí peniazom (mena, currency_scale); vlastné pole typu decimal má vlastnú presnosť a nie je to mena — zlúčiť kódy by znamenalo dve definície peňazí.",
+  "pripady": [
+    {
+      "def": {
+        "entity": "account",
+        "name": "Fakturačná suma",
+        "kind": "decimal",
+        "precision": 2
+      },
+      "valid": [
+        "10.00",
+        "-2.50",
+        "0.00",
+        "123456.78"
+      ],
+      "invalid": [
+        {
+          "value": "1000",
+          "code": "field_value_format",
+          "dôvod": "žiadne desatinné miesta, požadovaná presnosť je 2"
+        },
+        {
+          "value": "10.5",
+          "code": "field_value_format",
+          "dôvod": "menej desatinných miest, než vyžaduje presnosť"
+        },
+        {
+          "value": "10.005",
+          "code": "field_value_format",
+          "dôvod": "viac desatinných miest, než vyžaduje presnosť"
+        },
+        {
+          "value": "10.",
+          "code": "field_value_format",
+          "dôvod": "prázdna desatinná časť"
+        },
+        {
+          "value": "010.00",
+          "code": "field_value_format",
+          "dôvod": "úvodná nula v celej časti"
+        },
+        {
+          "value": 1000,
+          "code": "field_value_format",
+          "dôvod": "JSON číslo nie je platný tvar — číslo je vždy reťazec"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Poradie faktúry",
+        "kind": "decimal",
+        "precision": 0
+      },
+      "valid": [
+        "7",
+        "-3",
+        "0"
+      ],
+      "invalid": [
+        {
+          "value": "7.0",
+          "code": "field_value_format",
+          "dôvod": "presnosť 0 znamená žiadnu desatinnú časť"
+        },
+        {
+          "value": "7.",
+          "code": "field_value_format",
+          "dôvod": "bodka bez číslic"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Poradie",
+        "kind": "integer"
+      },
+      "valid": [
+        "42",
+        "-7",
+        "0"
+      ],
+      "invalid": [
+        {
+          "value": "042",
+          "code": "field_value_format",
+          "dôvod": "úvodná nula"
+        },
+        {
+          "value": "4.0",
+          "code": "field_value_format",
+          "dôvod": "celé číslo nemá desatinnú časť"
+        },
+        {
+          "value": 42,
+          "code": "field_value_format",
+          "dôvod": "JSON číslo nie je platný tvar"
+        },
+        {
+          "value": "",
+          "code": "field_value_format",
+          "dôvod": "prázdny reťazec"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Preplatené",
+        "kind": "bool"
+      },
+      "valid": [
+        true,
+        false
+      ],
+      "invalid": [
+        {
+          "value": "true",
+          "code": "field_value_format",
+          "dôvod": "boolean je JSON boolean, nie reťazec"
+        },
+        {
+          "value": 0,
+          "code": "field_value_format",
+          "dôvod": "boolean nie je číslo"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Splatnosť",
+        "kind": "date"
+      },
+      "valid": [
+        "2026-02-28",
+        "2024-02-29"
+      ],
+      "invalid": [
+        {
+          "value": "2026-02-30",
+          "code": "field_value_format",
+          "dôvod": "neexistujúci deň (február má 28 dní)"
+        },
+        {
+          "value": "2026-13-01",
+          "code": "field_value_format",
+          "dôvod": "neexistujúci mesiac"
+        },
+        {
+          "value": "26-02-28",
+          "code": "field_value_format",
+          "dôvod": "vyžaduje sa YYYY-MM-DD"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Čas odoslania",
+        "kind": "time"
+      },
+      "valid": [
+        "07:05",
+        "23:59:59"
+      ],
+      "invalid": [
+        {
+          "value": "24:00",
+          "code": "field_value_format",
+          "dôvod": "hodiny 00-23"
+        },
+        {
+          "value": "7:05",
+          "code": "field_value_format",
+          "dôvod": "HH:MM, nie H:MM"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Stav",
+        "kind": "choice",
+        "options": [
+          "Koncept",
+          "Export",
+          "Zaplatene"
+        ]
+      },
+      "valid": [
+        "Export"
+      ],
+      "invalid": [
+        {
+          "value": "export",
+          "code": "field_value_format",
+          "dôvod": "voľba sa porovnáva presne, nie bez ohľadu na veľkosť"
+        },
+        {
+          "value": "Ine",
+          "code": "field_value_format",
+          "dôvod": "voľba nie je v zozname"
+        }
+      ]
+    },
+    {
+      "def": {
+        "entity": "account",
+        "name": "Štítky",
+        "kind": "multichoice",
+        "options": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      "valid": [
+        [
+          "C",
+          "A"
+        ],
+        [
+          "A"
+        ],
+        []
+      ],
+      "invalid": [
+        {
+          "value": [
+            "A",
+            "A"
+          ],
+          "code": "field_value_format",
+          "dôvod": "duplikát sa neodstráni ticho — klient to pokazil"
+        },
+        {
+          "value": [
+            "D"
+          ],
+          "code": "field_value_format",
+          "dôvod": "voľba nie je v zozname"
+        },
+        {
+          "value": "A",
+          "code": "field_value_format",
+          "dôvod": "multichoice je pole, nie reťazec"
+        }
+      ]
+    }
+  ]
+}

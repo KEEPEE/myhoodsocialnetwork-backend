@@ -1,0 +1,149 @@
+{
+  "schema": "mmex-fixture-manifest/1",
+  "spec": "wiki doc 1019 §7 (F19.0, epic WI 8, karta WI 216)",
+  "honesty": "DOSLOVNE: kazdy subor so statusom 'present' bez pola 'origin' vyrobil SAM MMEX (oficialny release binarny build, nie rucne pisany SQLite) v MMEX lab hosti (kontajner mmex-lab: oficialny release MMEX pod Xvfb, ovladany xdotool; runbook: 'MMEX lab — ako vyrobiť testovacie databázy'). Hodnoty v *.expected.json su odcitane z MMEX reportov a obrazoviek MMEX (account view, Categories > Summary, Dashboard, import dialog) - nie vypocitane nami. Fixtury, ktore sa vyrobit nepodarilo, zostavaju SLOT s doslovnym dovodom; ziadna nie je falosna. VYNIMKA (WI 374): polozky z 'origin': 'wi374-clean-room-synthetic' (legacy_splits_v1.5.mmb, parentid_subcateg_v1.6.mmb) NIE SU vyrobené MMEX-om — napisal ich clean-room writer tohto repa (rusqlite) a ich CREATE TABLE príkazy sú DOSLOVNÉ DDL odčítané z sqlite_master existujúcich fixtúr (legacy_v1.5.mmb, legacy_v1.6.mmb). Nemajú expected.json, lebo ich pravdu nedefinuje MMEX report, ale menovitá asercia v crates/node/tests/finance_wi369_mmex_fixture_parity.rs. Kód MMEX (GPL) sa nečítal (D-104).",
+  "path_note": "Spec doc 1019 §7 pise 'services/myhoodsocialnetwork_backend/tests/fixtures/mmex/' - v tomto repozitari je korenom sluzby priamo repozitar a integracne testy Rustu ziju v crates/node/tests/, preto fixtury lezia tu. Adresarova cast 'mmex/' je zamer (straz clean-room vylucuje cesty s 'mmex' v nazve).",
+  "version_finding": "Zmerane na skutocnych suboroch (doc 1019 §2 '⚠ overit'): PRAGMA user_version je smerodajna verzia schemy (1.5.21 -> 7, 1.6.4 -> 18, 1.8.1 -> 19, 1.9.4 -> 21). INFOTABLE_V1.DATAVERSION je vo vsetkych verziach '3' (nie je to verzia schemy). Po upgrade v 1.9.4 zostava INFOTABLE_V1.MMEXVERSION na povodnej hodnote (1.8.1). SUBCATEGORY_V1 existuje v 1.5.21, v 1.6.4 uz nie (podkategorie su v CATEGORY_V1).",
+  "fixtures": [
+    {
+      "file": "min_v19.mmb",
+      "spec_summary": "1 ucet, 3 transakcie (MMEX 1.9.4) - doc 1019 §7 bod 1",
+      "status": "present",
+      "produced_by": "MMEX 1.9.4 (Ubuntu 24.04 .deb)",
+      "how": "New Database wizard (EUR), ucet Checking 'Bezny ucet' s pociatocnym zostatkom 1000.00, 3 transakcie zadane v dialogu New Transaction (stavy: Unreconciled, Unreconciled, Reconciled)",
+      "expected": {
+        "user_version": 21,
+        "dataversion": "3"
+      },
+      "expected_json": "min_v19.expected.json"
+    },
+    {
+      "file": "full_v19.mmb",
+      "spec_summary": "vsetky typy uctov vratane vlastneho, 3 meny (EUR baza, USD, CZK) s historiou kurzov, krypto, prevody medzi menami, split s tagmi na riadkoch, vsetky stavy, farby, kos, uzamknuty vypis, vnorene kategorie 3 urovne, neaktivne kategorie/prijemcovia/tagy, vzory prijemcov, 8 typov vlastnych poli, prilohy (ZIP), planovane transakcie vsetkych typov opakovania a rezimov, rocny aj mesacny budget, majetok vsetkych typov, investicny ucet s 2 akciami, LOTmi, nakup/predaj s proviziou, dividenda, historia cien, 1 GRM report - doc 1019 §7 bod 2",
+      "status": "present",
+      "expected": {
+        "user_version": 21,
+        "dataversion": "3"
+      },
+      "expected_json": "full_v19.expected.json",
+      "produced_by": "MMEX 1.9.4 (Ubuntu 24.04 .deb)",
+      "how": "GUI MMEX 1.9.4 v MMEX lab hosti (WI 216, 2026-12-02): ucty 8 typov + zatvoreny (+3 Asset ucty, ktore MMEX vytvoril sam pri majetku), meny EUR baza/USD/CZK/BTC s historiou kurzov, kategorie 3 urovne + neaktivna, prijemcovia so vzormi + skryty, tagy, 8 typov vlastnych poli s hodnotami, 20 transakcii (stavy R/nezosuladene/V/F/D, farba, tagy, split s tagmi na riadkoch, prevody medzi menami), 1 transakcia v kosi, uzamknuty vypis, priloha (full_v19.attachments.zip), 17 planov (vsetky volby Repeats, rezimy Manual/Suggested/Automated), rozpocet 2025 + 2025-01, 7 assetov vsetkych typov, Portfolio s 2 akciami (nakupy s proviziou, predaj, dividenda, historia cien), GRM report. Co sa v GUI nedalo: pole omitted v full_v19.expected.json",
+      "attachments_zip": "full_v19.attachments.zip"
+    },
+    {
+      "file": "legacy_v1.6.mmb",
+      "spec_summary": "databaza z MMEX 1.6.4 (schema v18) - doc 1019 §7 bod 3",
+      "status": "present",
+      "produced_by": "MMEX 1.6.4 (Ubuntu 22.04 .deb)",
+      "how": "New Database wizard (EUR), ucet 'Stary ucet' (pociatocny zostatok 500.00), 6 transakcii cez CSV import s polami Category a SubCategory (inputs/legacy.csv). POZOR: schema 1.6.4 uz NEMA tabulku SUBCATEGORY_V1 - pre staru tabulku podkategorii pozri legacy_v1.5.mmb.",
+      "expected": {
+        "user_version": 18,
+        "dataversion": "3"
+      },
+      "expected_json": "legacy_v1.6.expected.json"
+    },
+    {
+      "file": "legacy_v1.5.mmb",
+      "spec_summary": "starsia verzia s podkategoriami v samostatnej tabulke SUBCATEGORY_V1 (MMEX 1.5.21, schema v7) - doc 1019 §7 bod 3 ('alebo starsia')",
+      "status": "present",
+      "produced_by": "MMEX 1.5.21 (Ubuntu 22.04 .deb)",
+      "how": "New Database wizard (EUR), ucet 'Stary ucet' (pociatocny zostatok 500.00), rovnake CSV ako legacy_v1.6 (inputs/legacy.csv); transakcie odkazuju na SUBCATEGORY_V1",
+      "expected": {
+        "user_version": 7,
+        "dataversion": "3"
+      },
+      "expected_json": "legacy_v1.5.expected.json"
+    },
+    {
+      "file": "legacy_splits_v1.5.mmb",
+      "origin": "wi374-clean-room-synthetic",
+      "spec_summary": "legacy model (SUBCATEGORY_V1) S riadkami v SPLITTRANSACTIONS_V1 — dôkaz, že legacy vetva splitov importu nie je mŕtva (WI 374)",
+      "status": "present",
+      "produced_by": "clean-room writer tohto repa (rusqlite), NIE MMEX",
+      "generator": "inputs/gen_wi374_fixtures.py (deterministický; replay stráž WI 520 v crates/node/tests/finance_wi520_fixture_replay_guard.rs: replay sa rovná commitnutému súboru byte-identicky OKREM 4-bajtovej pečiatky verzie SQLite v hlavičke (offset 96..100 — zapisuje ju knižnica prostredia, nie generátor); commitnuté bajty pinuje menovité sha256 v tom teste)",
+      "how": "Schéma: DOSLOVNÉ CREATE TABLE príkazy odčítané z sqlite_master súboru legacy_v1.5.mmb (user_version 7), žiadny cudzí zdroj (D-104). Dáta: účet 'Split ucet' (Checking, EUR, 500.00), CATEGORY_V1 korene 1 'Doprava' a 7 'Koren-sedem', SUBCATEGORY_V1 7 'Pod-sedem' a 8 'Pod-osem' pod koreňom 1 — prekryv ID koreň/podradené je zámer (odhalí, ak import siahol do nesprávneho ID priestoru). Transakcie: 100 hlavička splitu (Withdrawal 100.00, CATEGID=-1, SUBCATEGID=-1), 101 Withdrawal 30.00 s CATEGID=1 SUBCATEGID=7. SPLITTRANSACTIONS_V1: 3 riadky — 1001 (60.00, SUBCATEGID=7) a 1002 (40.00, SUBCATEGID=8) viazané na 100, 1003 s prasknutým TRANSID=999 (nepoužitý detail).",
+      "expected": {
+        "user_version": 7,
+        "dataversion": "3"
+      },
+      "expected_json_note": "Žiadny expected.json: hodnoty NIE SU odčítané z MMEX reportov (súbor nevyrobil MMEX). Pravdu viaže menovitá asercia wi374_legacy_split_branch_plans_and_writes_split_rows_by_name."
+    },
+    {
+      "file": "parentid_subcateg_v1.6.mmb",
+      "origin": "wi374-clean-room-synthetic",
+      "spec_summary": "PARENTID model (CATEGORY_V1.PARENTID) so stĺpcom SUBCATEGID v CHECKINGACCOUNT_V1 — dôkaz, že PARENTID vetva SUBCATEGID importu nie je mŕtva (WI 374)",
+      "status": "present",
+      "produced_by": "clean-room writer tohto repa (rusqlite), NIE MMEX",
+      "generator": "inputs/gen_wi374_fixtures.py (deterministický; replay stráž WI 520 v crates/node/tests/finance_wi520_fixture_replay_guard.rs: replay sa rovná commitnutému súboru byte-identicky OKREM 4-bajtovej pečiatky verzie SQLite v hlavičke (offset 96..100 — zapisuje ju knižnica prostredia, nie generátor); commitnuté bajty pinuje menovité sha256 v tom teste)",
+      "how": "Schéma: CATEGORY_V1 + INFOTABLE_V1/ACCOUNTLIST_V1/CURRENCYFORMATS_V1/PAYEE_V1 DOSLOVNE z legacy_v1.6.mmb (1.6.4, PARENTID, bez SUBCATEGORY_V1); CHECKINGACCOUNT_V1 a SPLITTRANSACTIONS_V1 DOSLOVNE z legacy_v1.5.mmb — jediné fixtúry repa, ktorých transakčné tabuľky ešte majú stĺpec SUBCATEGID. SQLite pri in-place upgrade stĺpec neodstráni, preto je to tvar, ktorý opisuje mmex_import.rs:184-188 ('SUBCATEGID zostáva v schéme aj po 1.6.4'). Dáta: CATEGORY_V1 1 'Doprava' (PARENTID=-1), 2 'Palivo' (PARENTID=1), 3 'Jedlo' (PARENTID=-1); transakcie 200 (Withdrawal 50.00, CATEGID=1 SUBCATEGID=2 → PARENTID vetva musí dať podradenú 'Palivo'), 201 (Withdrawal 80.00, CATEGID=3, SUBCATEGID=-1 → kontrola koreňa), 202 (hlavička splitu 100.00); SPLITTRANSACTIONS_V1 2001 (60.00, SUBCATEGID=2), 2002 (40.00, CATEGID=3), 2003 s prasknutým TRANSID=888 (nepoužitý detail).",
+      "expected": {
+        "user_version": 18,
+        "dataversion": "3"
+      },
+      "expected_json_note": "Žiadny expected.json: hodnoty NIE SU odčítané z MMEX reportov (súbor nevyrobil MMEX). Pravdu viaže menovitá asercia wi374_parentid_subcateg_branch_resolves_child_category_not_root."
+    },
+    {
+      "file": "shares_v1_18.mmb",
+      "spec_summary": "akcie v starom modeli 'Shares' (MMEX 1.8.1) - doc 1019 §7 bod 4, §3.13",
+      "status": "present",
+      "produced_by": "MMEX 1.8.1 win64 portable pod Wine 9 (Ubuntu 24.04)",
+      "how": "ucty: Checking 'Bezny ucet' (5000.00, 1 vydaj 30.00 'Broker'), Investment 'Portfolio' a Shares 'Akcie ACME'; v Portfolio nova akcia ACME (10 ks po 50.00, provizia 2.50, aktualna cena 55.00) + share transakcia (Add Trans) do uctu 'Akcie ACME'",
+      "expected": {
+        "user_version": 19,
+        "dataversion": "3"
+      },
+      "expected_json": "shares_v1_18.expected.json"
+    },
+    {
+      "file": "shares_v1_18_upgraded_1_9_4.mmb",
+      "spec_summary": "ta ista DB ako shares_v1_18.mmb po otvoreni v MMEX 1.9.4 (upgrade schemy) - doc 1019 §7 bod 4",
+      "status": "present",
+      "produced_by": "MMEX 1.9.4 (Ubuntu 24.04 .deb)",
+      "how": "kopia shares_v1_18.mmb otvorena v 1.9.4: MMEX hlasil 'database succesfully upgraded to version 21'; ucet 'Akcie ACME' sa zobrazuje ako surodenec 'Cash Ledger' pod 'Portfolio'",
+      "expected": {
+        "user_version": 21,
+        "dataversion": "3"
+      },
+      "expected_json": "shares_v1_18_upgraded_1_9_4.expected.json"
+    },
+    {
+      "file": "big_50k.mmb",
+      "spec_summary": "50 000 transakcii (vygenerovane cez CSV import v MMEX) na vykonove testy - doc 1019 §7 bod 5",
+      "status": "present",
+      "produced_by": "MMEX 1.9.4 (Ubuntu 24.04 .deb)",
+      "how": "New Database wizard (EUR), ucet 'Hlavny ucet', CSV z inputs/gen_big_50k_csv.py (deterministicky, 2020-2024) importovane cez File > Import from > CSV File (Imported 50000, Errored 0)",
+      "expected": {
+        "user_version": 21,
+        "dataversion": "3"
+      },
+      "expected_json": "big_50k.expected.json",
+      "mr_ci": "header_only",
+      "ci_policy": "big_50k.mmb: v MR CI sa kontroluje len hlavicka a PRAGMA user_version (bez integrity_check); plna kontrola je v #[ignore] teste big_50k_full_integrity. POZOR na rozlisovanie: **parita importu** big_50k (test wi369_big_50k_import_parity_expected_json, WI 369) V MR CI BEZI naplno, ~57 s - schvalene prikazom riaditela 2026-12-03 (zaznam #4333: big_50k v MR CI je pripustny, #[ignore] zakazane, .gitlab-ci.yml sa nemeni). Vykonove testy bezia aj v samostatnom budgetovanom runneri (vzor WI 200: vlastny main s ExitCode::FAILURE, nie libtest) - cislo z ignorovaneho testu nie je vysledok (poucenie WI 199/200)."
+    },
+    {
+      "file": "encrypted.emb",
+      "spec_summary": "sifrovana verzia min_v19 (heslo v teste) - doc 1019 §7 bod 6",
+      "status": "present",
+      "produced_by": "MMEX 1.9.4 (Ubuntu 24.04 .deb)",
+      "how": "min_v19.mmb otvorena v MMEX, File > Save Database As s typom 'Encrypted MMEX Database (*.emb)'; testovacie heslo (nikdy realne) je len v teste crates/node/tests/mmex_fixtures.rs. Overene: subor sa neda citat ako plain SQLite ('file is not a database') a MMEX ho s heslom znovu otvoril (Balance 2304.50, 3 transakcie). WI 547 (2026-12-08): fixtura regenerovana v MMEX 1.9.4 (dsh1, Xvfb) tym istym postupom; heslo vložene cez schránku z súboru (printf '%s', bez nového riadku — sha256 schránky == sha256 súboru overené pred vložením) a overené znovuotvorením v MMEX (Balance 2304.50, 3 transakcie). sha256 commitnutých bajtov: bf61625bdfc95076d80bc211493d0162739dba50f412b662b44441c2218e5062. Import šifrovaných .emb nie je podporovaný (WI 356, owner #6667/#6668) — fixtura slúži reject-testom `emb_unsupported` (WI 547), nie dešifrovaniu.",
+      "expected": {
+        "user_version": null,
+        "dataversion": null
+      },
+      "expected_note": "Obsah .emb nie je citatelny bez hesla - verziu schemy urcuje min_v19 (user_version 21), z ktoreho vznikol; test kontroluje, ze subor NIE JE citatelny ako plain SQLite.",
+      "expected_json": "encrypted.expected.json"
+    },
+    {
+      "file": "android.mmb",
+      "spec_summary": "DB vytvorena v Android MMEX (emulator, doc 787) - doc 1019 §7 bod 7",
+      "status": "slot",
+      "reason": "DOSLOVNE: MMEX lab host spusta len desktopove buildy (Linux .deb, Windows portable pod Wine). Android MMEX by vyzadoval vlastny Android emulator s KVM a stiahnutie APK; na lab hosti bezia cudzie emulator kontajnery (astreadradio-emulator, myinventory-emulator), na ktore sa podla pravidiel nesmie siahat, a vlastny emulator sa v tomto behu nepripravoval. Falosnu DB nepiseme.",
+      "question_for_owner": "Mam pridat do MMEX labu vlastny Android emulator (kontajner s KVM, ~4-6 GB RAM) a MMEX APK z oficialneho release, alebo vyrobit android.mmb na Mac mini podla interného návodu?",
+      "expected": {
+        "user_version": null,
+        "dataversion": null
+      },
+      "expected_json": "android.expected.json"
+    }
+  ]
+}

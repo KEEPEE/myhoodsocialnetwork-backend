@@ -1,0 +1,28 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 56), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/categories. Karta: „vnorené kategórie sa ukladajú ako strom v projekcii s materializovanou cestou“ — výpis je zoradený po `path`, teda rodič tesne pred svojimi potomkami a podstrom je súvislý; FE z toho skladá strom bez rekurzívneho dotazu.",
+  "endpoint": "GET /m/finance/books/{book_id}/categories?after_name=&after_id=&limit= (after_name nesie CURSOR PO CESTE, nie meno)",
+  "klice": ["items", "count"],
+  "klice_položky": ["category_id", "name", "kind", "parent_id", "path", "depth", "trashed_on"],
+  "typy": {
+    "category_id": "string uuid — implicitné z `book_create` sú deterministické UUIDv5 zo šablóny, explicitné z `category_create` generuje uzol (D-35: ID nesie operácia)",
+    "name": "string 1..200 po orezaní, bez riadiacich znakov; unikátnosť sa nevyžaduje (kategórie rozlišuje strom, nie meno)",
+    "kind": "string expense | income",
+    "parent_id": "string uuid alebo null — null = koreň; D-64: absencia nie je vymazanie",
+    "path": "string materializovaná cesta /<id>/…/<id>/ od koreňa po uzol; predpona s koncovým '/' robí prefixové porovnanie bezpečné",
+    "depth": "integer 1..10 — odvodená od cesty (brána stráže strop); pravda je `path`",
+    "trashed_on": "string ISO YYYY-MM-DD alebo null — **WI 189 (aditívne):** null = kategória NIE je v koši, dátum = deň koša (D-36 mäkké zrušenie, operácia `category_trash`, WI 125). Stĺpec existuje od migrácie V15; výpis ho dosiaľ nevracal a to bola **chyba čítania** (WI 189), nie zámerná medzera zmluvy. Zrušená kategória v odpovedi **zostáva** — koš nemaže (D-36)."
+  },
+  "strankovanie": "keyset (path, category_id) > (?, ?) pri ORDER BY path, category_id — žiadny OFFSET (D-35). Cursor je dvojica: chýba-after_id ⇒ 400 keyset_incomplete.",
+  "pozor_peňažné": "Výpis neobsahuje žiadny kľúč _minor — slovník kategórií nie je mena (D-68).",
+  "pozor_aditivita": "Kategórie vznikali implicitne už pred týmto rezom (šablóny kníh). Migrácia V11 im dala path='/'||category_id||'/', depth=1 — strom bez rodiča je koreň. Priradenie kategórie transakcii (`txn_create`/`txn_update`) sa týmto rezom nemení.",
+  "priklad_položky": {
+    "category_id": "6f0e8400-e29b-41d4-a716-446655440003",
+    "name": "Jedlo",
+    "kind": "expense",
+    "parent_id": "11111111-1111-4111-8111-111111111111",
+    "path": "/11111111-1111-4111-8111-111111111111/6f0e8400-e29b-41d4-a716-446655440003/",
+    "depth": 2,
+    "trashed_on": null
+  }
+}

@@ -94,6 +94,26 @@ pub const CAP_ROLES: &str = "roles";
 /// na neznámy MsgType 10 padli do reconnect loopu (rozhodnutie F14c §4).
 pub const CAP_CHANNELS: &str = "channels";
 
+/// **F17a (MYHSN-71, D-36):** klient, ktorý v `Hello.caps` oznámil
+/// `"modules"`, dostáva `ModuleUpdate` (MsgType 11).
+///
+/// **Tento cap NIE JE právo k modulu** — to je rozhodnutie D-36 („prístup
+/// pre moduly sa v `Hello.caps` neprenáša, autorita je server“). Cap riadi
+/// len **doručenie** jedného push typu: stará Dart apka neznámy MsgType 11
+/// zahodí a reláciu reconnectuje (overené správanie pri MsgType 9 a 10,
+/// `ws.rs:82-95`), takže broadcast bez brány by spôsobil reconnect loop.
+/// `NODE_CAPS` sa preto nemení — `modules` je cap klienta, nie uzla.
+pub const CAP_MODULES: &str = "modules";
+
+/// **WI 564 (MYHSN-94 medzera):** klient, ktorý v `Hello.caps` oznámil
+/// `"import_progress"`, dostáva `ImportProgress` (MsgType 12) — priebeh
+/// importu `.mmb` v % počas write-knižnice. Cap je zámerné nový (nie
+/// `"modules"`): stará Dart apka cap `"modules"` posielá a neznámy
+/// MsgType 12 by jej reláciu zahodil (reconnect loop, ten istý dôvod ako
+/// pri F14a/F14c/F17a), takže priebeh dostáva iba klient, ktorý oň
+/// výslovne požiada. `NODE_CAPS` sa nemení — ide o cap klienta.
+pub const CAP_IMPORT_PROGRESS: &str = "import_progress";
+
 /// **F14c:** komu sa push ide. Vyčísľuje sa z capov relácie — nie z obsahu
 /// správy, aby sa nedalo zabudnúť na bránu pri novom type správy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,18 +125,27 @@ pub enum PushGate {
     /// Len relácie s capom `"channels"` (F14c: audity a `ChannelRoleUpdate`
     /// skupinových kanálov).
     Channels,
+    /// Len relácie s capom `"modules"` (F17a: `ModuleUpdate`).
+    Modules,
+    /// Len relácie s capom `"import_progress"` (WI 564: `ImportProgress`,
+    /// priebeh importu `.mmb` v %).
+    ImportProgress,
 }
 
 /// Sender push správ jednej relácie (broadcast z iných úloh).
 type ClientTx = mpsc::UnboundedSender<Message>;
 
-/// Registrovaná relácia: sender + príznaky, či klient zvláda rolové a
-/// kanálové správy (F14a cap `"roles"`, F14c cap `"channels"`).
+/// Registrovaná relácia: sender + príznaky, či klient zvláda rolové,
+/// kanálové, modulové správy a priebeh importu (F14a cap `"roles"`,
+/// F14c cap `"channels"`, F17a cap `"modules"`, WI 564 cap
+/// `"import_progress"`).
 #[derive(Clone)]
 struct ClientEntry {
     tx: ClientTx,
     wants_roles: bool,
     wants_channels: bool,
+    wants_modules: bool,
+    wants_import_progress: bool,
 }
 
 /// Zdieľaný stav WS vrstvy. `Clone` = zdieľané zámky, nie kopie dát.
@@ -129,6 +158,10 @@ pub struct WsState {
     /// Webové originy akceptované pri handshate (F12d, CSWSH) — tá istá
     /// konfigurácia ako `CorsLayer`, lebo oba kontrolujú tú istú dôkazu.
     origins: Vec<String>,
+    /// **F17a (MYHSN-71):** register modulov + ich konfigurácia. WS brána
+    /// potrebuje stav modulu **pred** alokáciou poradia (D-37), preto je tu
+    /// — nie v handleri.
+    modules: crate::modules::ModulesState,
 }
 
 /// **F14a:** rukoväť pre REST API, ktorou môže pushnúť zmenu role do
@@ -151,6 +184,8 @@ impl WsBroadcaster {
                 PushGate::Everyone => true,
                 PushGate::Roles => e.wants_roles,
                 PushGate::Channels => e.wants_channels,
+                PushGate::Modules => e.wants_modules,
+                PushGate::ImportProgress => e.wants_import_progress,
             })
             .map(|e| e.tx.clone())
             .collect();
@@ -210,6 +245,39 @@ impl WsBroadcaster {
     pub fn broadcast_group_record(&self, raw: &[u8]) {
         self.send_filtered(frame(MsgType::Record, raw), PushGate::Channels);
     }
+
+    /// **F17a (MYHSN-71, D-36):** Push `ModuleUpdate` (MsgType 11) reláciám
+    /// s capom `"modules"`. Objaví sa po admin akcii `enable`/`disable`/
+    /// `purge` — UI podľa nej prekreslí manifest uzla bez reloadu.
+    pub fn broadcast_module_update(&self, module: &str, state: &str, version: i64) {
+        let payload = wire::encode_module_update(&wire::ModuleUpdate {
+            module: module.to_string(),
+            state: state.to_string(),
+            version,
+        });
+        self.send_filtered(frame(MsgType::ModuleUpdate, &payload), PushGate::Modules);
+    }
+
+    /// **WI 564 (MYHSN-94 medzera):** Push `ImportProgress` (MsgType 12)
+    /// reláciám s capom `"import_progress"` — priebeh importu `.mmb` v %
+    /// počas write-knižnice (`finance::mmex_import` volá sink, ktorý
+    /// tento push vyvolá po každom prekročení percentuálnej hranice).
+    /// Rovnaká brána ako pri `ModuleUpdate`: klient bez capu frame
+    /// nikdy nedostane (stará apka by na neznámy typ spadla do reconnect
+    /// loopu). Payload nesie iba hex id knihy, percentá a počty
+    /// operácií — žiadny obsah transakcií (F18a: kniha je súkromná).
+    pub fn broadcast_import_progress(&self, book: &str, pct: u8, processed: i64, total: i64) {
+        let payload = wire::encode_import_progress(&wire::ImportProgress {
+            book: book.to_string(),
+            pct,
+            processed,
+            total,
+        });
+        self.send_filtered(
+            frame(MsgType::ImportProgress, &payload),
+            PushGate::ImportProgress,
+        );
+    }
 }
 
 impl WsState {
@@ -219,7 +287,25 @@ impl WsState {
             clients: Arc::new(Mutex::new(HashMap::new())),
             next_id: Arc::new(AtomicU64::new(1)),
             origins: default_allowed_origins(),
+            // default: register postavený z features, konfigurácia prázdna
+            // (= všetky moduly zapnuté). Testy a `build_router` takto
+            // nedostanú iné správanie, kým `[modules]` nevypne modul.
+            modules: crate::modules::ModulesState::builtin(
+                crate::modules::ModulesConfig::default(),
+            ),
         }
+    }
+
+    /// **F17a:** zdieľaj register a konfiguráciu modulov s WS bránou
+    /// (stavebník, rovnaký vzor ako `with_origins`).
+    pub fn with_modules(mut self, modules: crate::modules::ModulesState) -> Self {
+        self.modules = modules;
+        self
+    }
+
+    /// **F17a:** register + konfigurácia modulov (pre testy a bránu).
+    pub fn modules(&self) -> &crate::modules::ModulesState {
+        &self.modules
     }
 
     /// Nastav originy z `[http] allowed_origins` (stavebník, rovnaký
@@ -242,11 +328,28 @@ impl WsState {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn register(&self, id: u64, tx: ClientTx, wants_roles: bool, wants_channels: bool) {
+    fn register(
+        &self,
+        id: u64,
+        tx: ClientTx,
+        wants_roles: bool,
+        wants_channels: bool,
+        wants_modules: bool,
+        wants_import_progress: bool,
+    ) {
         self.clients
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert(id, ClientEntry { tx, wants_roles, wants_channels });
+            .insert(
+                id,
+                ClientEntry {
+                    tx,
+                    wants_roles,
+                    wants_channels,
+                    wants_modules,
+                    wants_import_progress,
+                },
+            );
     }
 
     fn unregister(&self, id: u64) {
@@ -274,6 +377,8 @@ impl WsState {
                     PushGate::Everyone => true,
                     PushGate::Roles => e.wants_roles,
                     PushGate::Channels => e.wants_channels,
+                    PushGate::Modules => e.wants_modules,
+                    PushGate::ImportProgress => e.wants_import_progress,
                 })
                 .map(|e| e.tx.clone())
                 .collect()
@@ -294,7 +399,12 @@ pub fn ws_router(state: WsState) -> Router {
 /// `into_make_service_with_connect_info` (tak to robí `main.rs`);
 /// integrné testy používajú plain `serve` a tam IP jednoducho nie je —
 /// relácia sa loguje len s anonymným id.
-struct MaybePeer(Option<IpAddr>);
+///
+/// **MYHSN-128:** extractor zdieľa aj `POST /channels` (rate-limit na IP),
+/// preto je `pub` — objavuje sa v signatúre verejného handleru
+/// [`crate::api::create_channel`]. Zdrojom je **TCP peer**, nikdy nie
+/// `X-Forwarded-For` — tú si falšuje každý klient a uzol za proxy nestojí.
+pub struct MaybePeer(pub Option<IpAddr>);
 
 impl<S> FromRequestParts<S> for MaybePeer
 where
@@ -490,6 +600,11 @@ fn build_hello_ack(store: &mut Store, hello: &wire::Hello) -> (Vec<u8>, Vec<Vec<
             .iter()
             .filter(|c| wants_roles || Some(c.id) != system)
             .filter(|c| wants_channels || !is_group(&c.id))
+            // **F18a (MYHSN-76, D-35):** ledger kanály (knihy) sa v epochách
+            // neohlásia — existenciu cudzej knihy netajíme len capom; člen
+            // ju pozná z `GET /m/finance/books`, channel id dostane tam a
+            // dobehnutie (watermark) funguje aj bez ohlásenia epochy.
+            .filter(|c| c.kind != myhsn_core::channel::ChannelKind::Ledger)
             .map(|c| ChannelEpoch {
                 channel: c.id,
                 node_epoch: c.node_epoch,
@@ -575,14 +690,20 @@ fn process_record(state: &WsState, raw: &[u8]) -> Message {
             | RecordKind::GrantChannelRole
             | RecordKind::RevokeChannelRole
             | RecordKind::TransferChannelOwner
+            // **F17a (MYHSN-71, D-36):** audit modulu (`ModuleChange`, kind 13)
+            // píše výhradne uzol cez `store::apply_module_change`. Klient s
+            // platne podpísanou obálkou by inak appendol falošný audit
+            // zapínania/vypínania modulov do hocijakého kanála.
+            | RecordKind::ModuleChange
     ) {
         // **F14c (MYHSN-58):** audity kind 6 – 11 píše výhradne uzol, a to v
         // **každom** kanáli (rozhodnutie §3) — nie len v systémovom. Externý
         // append by falzifikoval históriu členstva tej ktorej skupiny, a
         // jedno pravidlo pre všetky audity je ľahšie overiteľné než dve.
+        // **F17a (MYHSN-71):** k tým istým auditom pribudol kind 13.
         return reject_frame(
             REJECT_RECORD,
-            "audit rol alebo skupiny (kind 6..=11) moze appendovat len uzol",
+            "audit rol, skupiny alebo modulu (kind 6..=11, 13) moze appendovat len uzol",
         );
     }
 
@@ -655,6 +776,69 @@ fn process_record(state: &WsState, raw: &[u8]) -> Message {
         Err(e) => return reject_frame(REJECT_RECORD, &e.message()),
     };
 
+    // 4c) **F17a (MYHSN-71, D-37):** brána modulov. Záznam druhu, ktorý
+    //     patrí modulu, platí len keď je modul na tomto uzle **zapnutý** —
+    //     a odmietnutie MUSÍ nastať pred `alloc_seq` (krok 5), inak by
+    //     odmietnutie nechalo dieru v poradí kanála (lacný DOS: klient
+    //     vyšle ľubovoľne veľa nepovolených záznamov a v logu ostanú diery).
+    //     Poradie je na mieste vzoru `deletion::moderation_gate`
+    //     (`deletion.rs:156`) — rovnaké pravidlo: rozhodnúť pred alokáciou.
+    //
+    //     Priradenie druh → modul pozná jadro (`module_id_for_kind`),
+    //     register v binárke môže byť prázdny (light build) — vtedy
+    //     `is_enabled` vráti false a záznam padá, čo je správne: uzol
+    //     nemôže prijať dáta modulu, ktorý neobsahuje.
+    if let Some(module_id) = myhsn_core::modules::module_id_for_kind(env.kind.code()) {
+        if !state.modules().is_enabled(&store, module_id) {
+            return reject_frame(
+                REJECT_RECORD,
+                &format!(
+                    "modul {module_id} je vypnuty, zaznam druhu {} nepreide",
+                    env.kind.code()
+                ),
+            );
+        }
+        // validácia operácie **modulom** (D-37): pravidlá pozná modul, nie
+        // uzol — uzol len zavolá to, čo modul deklaruje. **F17b (MYHSN-72):**
+        // podáva mu pritom **platné limity** tohto uzla (TOML prekrytý
+        // override z `meta`), lebo modul je sans-IO a sám si nevie zistiť,
+        // čo si operátor prál. Odmietnutie je opäť pred `alloc_seq`.
+        if let Some(m) = state.modules().registry().module_for_kind(env.kind.code()) {
+            let limits = state.modules().limits(&store, module_id);
+            if let Err(e) = m.validate_op(&env, &limits) {
+                return reject_frame(REJECT_RECORD, &e.reason);
+            }
+        }
+    }
+
+    // 4d) **F18a (MYHSN-76, D-35):** stavová brána modulu Financie. `fin.op`
+    //     platí len v ledger kanáli, podpisovateľ musí byť účet uvedení v
+    //     `by` a člen knihy s požadovanou rolou, `expected_version` a
+    //     `currency_scale` rozhodujú **pred** `alloc_seq` (D-37 — rovnaké
+    //     pravidlo ako 4c: rozhodnúť pred alokáciou, inak odmietnutie
+    //     nechá dieru v poradí). `module_disabled` už vybavila 4c.
+    //     Výsledkom je parsenutá operácia, ktorú kroky 5+6 projektujú do
+    //     `fin_*` tabuliek v tej istej transakcii ako append (D-35).
+    #[cfg(feature = "module-finance")]
+    let fin_op: Option<crate::modules::finance::FinOp> = if env.kind == RecordKind::FinOp {
+        // **F18g (WI 58):** brána potrebuje limity (kvóta príloh per kniha) —
+        // uzol ich rieši (TOML + override) a **podáva** ich, modul si nečíta
+        // konfiguráciu sám (F17b, sans-IO).
+        let fin_limits = state.modules().limits(&store, crate::modules::finance::FIN_ID);
+        match crate::modules::finance::pre_append_check(
+            &store,
+            &channel,
+            &env,
+            &author_account,
+            &fin_limits,
+        ) {
+            Ok(op) => Some(op),
+            Err(e) => return reject_frame(REJECT_RECORD, &e.reason),
+        }
+    } else {
+        None
+    };
+
     // 5) poradí prideľuje domáci uzol (D-25) a opečiatkuje
     let pos = match store.alloc_seq(&env.stamp.channel) {
         Ok(pos) => pos,
@@ -684,9 +868,26 @@ fn process_record(state: &WsState, raw: &[u8]) -> Message {
         crate::deletion::Effect::Erase { target, reason } => Some((target, *reason)),
         _ => None,
     };
-    if let Err(e) =
-        store.insert_record_erasing(&pos, &final_hash, &stamped, Some(&client_hash), erase)
-    {
+    // **F18a (MYHSN-76, D-35):** fin.op sa projektuje do `fin_*` tabuliek v
+    // **tej istej transakcii** ako append — log a projekcia nikdy nerozídu
+    // (zlyhanie projekcie zroluje aj vloženie záznamu).
+    #[cfg(feature = "module-finance")]
+    let ins = match &fin_op {
+        Some(op) => store.insert_record_erasing_with(
+            &pos,
+            &final_hash,
+            &stamped,
+            Some(&client_hash),
+            erase,
+            Some(|conn: &rusqlite::Connection| {
+                crate::modules::finance::apply_op(conn, op, &final_hash)
+            }),
+        ),
+        None => store.insert_record_erasing(&pos, &final_hash, &stamped, Some(&client_hash), erase),
+    };
+    #[cfg(not(feature = "module-finance"))]
+    let ins = store.insert_record_erasing(&pos, &final_hash, &stamped, Some(&client_hash), erase);
+    if let Err(e) = ins {
         // pretek dvoch rovnakých správ: tá druhá vyhrala `client_hash` —
         // odpovedajme jej Ack, nie chybou
         if matches!(e, crate::store::StoreError::ClientHashTaken) {
@@ -707,8 +908,21 @@ fn process_record(state: &WsState, raw: &[u8]) -> Message {
     //    externé záznamy nikdy nie sú zo systémového kanála (krok 2b) a
     //    záznamy group kanála idú len reláciám s capom `"channels"`
     //    (rozhodnutie F14c §4: bez capu klient skupinu nevidí)
-    let gate = if authority.group { PushGate::Channels } else { PushGate::Everyone };
-    state.broadcast(frame(MsgType::Record, &stamped), gate);
+    //
+    //    **F18a (MYHSN-76, D-35):** `fin.op` sa **neposúva nikomu** — WS
+    //    relácia nemá autentizáciu (B5), takže nedokážeme cieliť push len
+    //    členom knihy a push komukoľvek by porušil „kniha viditeľná len
+    //    členom“. Člen si knihu stiahne dobehnutím (watermark na channel id
+    //    z `GET /m/finance/books`) — channel id je 32b náhodné, nedá sa
+    //    uhádnuť, teda capability-model: kto id nepozná, knihu ani nestiahne.
+    if env.kind != RecordKind::FinOp {
+        let gate = if authority.group {
+            PushGate::Channels
+        } else {
+            PushGate::Everyone
+        };
+        state.broadcast(frame(MsgType::Record, &stamped), gate);
+    }
 
     ack_frame(&Ack {
         hash: final_hash.0,
@@ -825,7 +1039,23 @@ async fn run_session(ws: &mut WebSocket, state: &WsState, conn: u64) -> &'static
     // žiadny MsgType 9, žiadne audity v epochách ani v pushi).
     let wants_roles = hello.caps.iter().any(|c| c == CAP_ROLES);
     let wants_channels = hello.caps.iter().any(|c| c == CAP_CHANNELS);
-    state.register(conn, tx, wants_roles, wants_channels);
+    // **F17a (D-36):** cap `"modules"` riadi doručenie `ModuleUpdate`, nie
+    // prístup k modulu — bez neho relácia nedostane MsgType 11 a je bitovo
+    // stará (rovnaké pravidlo ako pri capoch `roles` a `channels`).
+    let wants_modules = hello.caps.iter().any(|c| c == CAP_MODULES);
+    // **WI 564 (MYHSN-94 medzera):** cap `"import_progress"` riadi
+    // doručenie `ImportProgress` (MsgType 12) — priebeh importu `.mmb`
+    // v %. Bez neho relácia MsgType 12 nikdy nedostane (rovnaké pravidlo
+    // ako pri capoch `roles`, `channels` a `modules`).
+    let wants_import_progress = hello.caps.iter().any(|c| c == CAP_IMPORT_PROGRESS);
+    state.register(
+        conn,
+        tx,
+        wants_roles,
+        wants_channels,
+        wants_modules,
+        wants_import_progress,
+    );
 
     let (ack_payload, catch_up) = {
         let mut store = state.lock_store();

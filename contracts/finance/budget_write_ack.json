@@ -1,0 +1,14 @@
+{
+  "klice": [
+    "op_id",
+    "record_hash",
+    "seq"
+  ],
+  "meta": "WI 336: ack PUT /m/finance/books/{b}/budgets — upsert opu budget_set; ack je zhodný s ostatnými zápismi (op_id, seq, record_hash)",
+  "status": 200,
+  "typy": {
+    "op_id": "string",
+    "record_hash": "string",
+    "seq": "number"
+  }
+}

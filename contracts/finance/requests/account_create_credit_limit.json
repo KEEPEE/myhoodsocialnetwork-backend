@@ -1,0 +1,83 @@
+{
+  "op": "account_create",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/accounts",
+  "field": "credit_limit",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-74 (WI 54 #669), D-75 (#676), D-79 (#704); nadväznosť na F1 z review !51 (komentár 711)",
+  "vysvetlenie": "Kreditný limit sa dá nastaviť už pri vytvorení účtu. Strážca `check_amount_canonical` na to volá (`accounts.rs:703`), ale doteraz ho nekryl žiadny príklad — M2 to dokázal mutáciou (vypnutie volania test nerozoznal). Táto fixtúra je dôkaz, že strážca beží: bez neho by `\"500\"` prešlo a limit by bol 50 000 €.",
+  "pozor": "Kľúč `credit_limit` je na **vstupe** v hlavnej jednotke; výstup uzla je `credit_limit_minor` (D-68). `null` znamená „limit nema“ a nie je to peňažný vstup.",
+  "valid": [
+    {
+      "request": {
+        "credit_limit": "500.00"
+      },
+      "stored_minor": "50000"
+    },
+    {
+      "request": {
+        "credit_limit": "0.05"
+      },
+      "stored_minor": "5"
+    },
+    {
+      "request": {
+        "credit_limit": "0.00"
+      },
+      "stored_minor": "0"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "credit_limit": "500"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "desatinné číslo, ale chýba presne `currency_scale` (=2) miest — tichá stonásobná chyba"
+    },
+    {
+      "request": {
+        "credit_limit": "50.0"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "jeden desatinné miesto namiesto dvoch"
+    },
+    {
+      "request": {
+        "credit_limit": "50.005"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "tri miesta — uzol nezaokrúhľuje"
+    }
+  ],
+  "shape_invalid": [
+    {
+      "request": {
+        "credit_limit": "50."
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "prázdna desatinná časť — nie je to suma vôbec (`is_canonical_decimal`)"
+    },
+    {
+      "request": {
+        "credit_limit": "+50.00"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "vedúce plus nie je kanonický tvar"
+    },
+    {
+      "request": {
+        "credit_limit": "5.000,00"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "slovenský zápis čiarkou nie je drôtový formát"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+# MYHSN-150: public CI for the MyHood node workspace (runs on the public
+# GitHub mirror; the file is part of the publish allow-list, decision 588).
+#
+# Triggers:
+#   * push to `main`            — post-merge safety net
+#   * pull_request (any branch) — pre-merge gate
+#
+# Design notes / assumptions:
+#   * Runner: ubuntu-latest (GitHub-hosted).
+#   * Rust is PINNED to 1.100.0 — the same version as the Dockerfile builder
+#     (`rust:1.100.0-slim-bookworm`). Workspace deps need >= 1.89 (MSRV);
+#     the pin keeps CI and the shipped image in lockstep.
+#   * BLOCKING steps: `cargo build --workspace` + `cargo test --workspace`.
+#   * NON-BLOCKING steps (continue-on-error: true, reported but never red):
+#     `cargo fmt --check` and `cargo clippy`. Rationale: formatting/lints are
+#     advisory during the public-mirror bootstrap phase; flipping them to
+#     blocking is a one-line change (drop `continue-on-error`).
+#   * No repository secrets are referenced. The build needs none (rusqlite is "bundled",
+#     TLS is rustls — no system crypto, no private registries). The default
+#     `GITHUB_TOKEN` is available but not referenced.
+#   * No dependency caching yet — builds are slower but deterministic; a
+#     `Swatinem/rust-cache`-style cache can be added later without touching
+#     the steps below.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-test:
+    name: Build + test (Rust 1.100.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain (1.100.0)
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+          rustup default 1.100.0
+          rustc --version
+          cargo --version
+
+      - name: Build workspace (blocking)
+        run: cargo build --workspace
+
+      - name: Test workspace (blocking)
+        run: cargo test --workspace
+
+      # Advisory only — see the header comment for why these do not gate.
+      - name: rustfmt check (non-blocking)
+        continue-on-error: true
+        run: cargo fmt --all --check
+
+      - name: Clippy (non-blocking)
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets -- -D warnings

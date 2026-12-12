@@ -1,0 +1,22 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 56), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/payees/search. Karta: „vzory príjemcov sú hľadané operácie, nie samostatná entita“ — odpoveď je odvodená z ledgera (posledné použitie + počet použití), žiadna tabuľka vzorov neexistuje a žiadna operácia vzor nepíše.",
+  "endpoint": "GET /m/finance/books/{book_id}/payees/search?q=&after_usage=&after_payee_id=&limit=",
+  "klice": ["items", "count"],
+  "klice_položky": ["payee_id", "name", "last_usage", "uses"],
+  "typy": {
+    "payee_id": "string uuid — odkaz na existujúceho príjemcu (WI 124), nie nová entita",
+    "name": "string — meno príjemcu z projekcie fin_payee",
+    "last_usage": "string YYYY-MM-DD alebo '' — MAX(date) cez transakcie aj riadky splitu; '' = príjemca ešte nepoužitý, radí sa na koniec",
+    "uses": "integer — počet transakcií + riadkov splitu, ktoré príjemcu používajú (trashed transakcie sa nepočítajú)"
+  },
+  "strankovanie": "keyset (last_usage, payee_id) < (?, ?) pri ORDER BY last_usage DESC, payee_id DESC — žiadny OFFSET (D-35). Cursor je dvojica: chýba-after_payee_id ⇒ 400 keyset_incomplete.",
+  "pozor_peňažné": "Výpis neobsahuje žiadny kľúč _minor — vzory nie sú mena (D-68); `uses` je počet, nie suma.",
+  "pozor_absencia": "Vzor nevytvára novú entitu: `payee_id` je vždy existujúci príjemca. Odstránenie vzoru z ponuky = zrušenie transakcií, nie zápis do tabuľky vzorov.",
+  "priklad_položky": {
+    "payee_id": "6f0e8400-e29b-41d4-a716-446655440002",
+    "name": "Coffeina s.r.o.",
+    "last_usage": "2026-05-09",
+    "uses": 3
+  }
+}

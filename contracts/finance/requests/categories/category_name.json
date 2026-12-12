@@ -1,0 +1,44 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 56), D-74 (request fixtures sú zmluva, nie komentár)",
+  "vysvetlenie": "Request fixture poľa `name` pri vytváraní kategórie. Každý príklad sa **prehraje proti skutočnému handleru** (test `wi56_request_fixtures_držia_skutočný_handler`), takže toto nie je opis pravidiel, ale overiteľná zmluva: ak uzol zmení hranicu alebo kód, test sčervenie.",
+  "namespace_adresar": "contracts/finance/requests/categories/ — D-74 test peňažných fixtures (`contracts/finance/requests/*.json`) vyžaduje od každého súboru kľúč `field`. Nepeňažná fixture vedľa nich by ten test rozstrelila; adresárový namespace je zámok (rovnaké ako requests/payees/ z WI 124).",
+  "endpoint": "POST /m/finance/books/{book_id}/categories",
+  "pole": "name",
+  "pravidla": "1..200 znakov **po orezaní**, bez riadiacich znakov, medzery vnútri povolené. Unikátnosť sa nevyžaduje — kategórie rozlišuje strom (`path`), nie meno; duplicitné meno pod iným rodičom je bežná taxonómia.",
+  "pripady": [
+    {
+      "popis": "meno kategórie — platné a neplatné hodnoty",
+      "valid": [
+        "Jedlo",
+        "Doprava a palivo",
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      ],
+      "invalid": [
+        {
+          "value": "",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "prazdne meno"
+        },
+        {
+          "value": "    ",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "len medzery — po orezani je meno prazdne"
+        },
+        {
+          "value": "Riadok1\nRiadok2",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "riadiaci znak rozbije export aj vypis stromu"
+        },
+        {
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "status": 400,
+          "kod": "category_name",
+          "dovod": "201 znakov > MAX_NAME 200"
+        }
+      ]
+    }
+  ]
+}

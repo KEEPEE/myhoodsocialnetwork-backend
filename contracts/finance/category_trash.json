@@ -1,0 +1,42 @@
+{
+  "zdroj_rozhodnutia": "WI 125 (F18e rez 2 — operácia `category_trash`), D-36 (disable nikdy nemaže), D-37 (WS aj REST tou istou vetvou `categories::validate_shape` / `categories::gate`), D-69 (BE fixture = zdroj pravdy, FE si ju vendoruje až po merge, D-81), D-64 (absencia kľúča nie je vymazanie), #1788 (rozhodnutie riaditeľa: nová validácia sa nevzťahuje spätne na log a archív), D-62 (rebrík migrácií: V14)",
+  "vysvetlenie": "Odpoveď `DELETE /m/finance/books/{b}/categories/{c}` — uzol potvrdí **zrušenie (koš)** kategórie, nie jej zmazanie. Kľúče a typy sú ZMERANÉ zo živého handlera (test `wi125_fixtura_trash_drzi_zivu_odpoved` v `crates/node/tests/finance_wi125_category_trash.rs`), nie prepísané z opisu karty. Odpoveď je **ack operácie** (trojica `op_id`/`seq`/`record_hash`), nie náhľad na kategóriu — stav `trashed_on` si klient prečíta z čítania (viď `citanie_trashed_on`).",
+  "citanie_trashed_on": "**WI 189 (D-125 bod 3):** koš je viditeľný v oboch čítaniach kategórií — `GET /m/finance/books/{b}/categories` (položka `items[]` nesie kľúč `trashed_on`) aj detail `GET /m/finance/books/{b}/categories/{c}/aggregate` (kľúč `trashed_on`). Hodnota: `null` = kategória NIE je v koši, ISO `YYYY-MM-DD` = deň koša z operácie. Pred WI 189 čítanie `trashed_on` **nevracalo** — klient nemohol cez API rozlíšiť zrušenú kategóriu od živej; to bola chyba čítania, nie zámerná medzera (D-36: riadok koša zostáva, mal len byť viditeľný). Zmluvy výpisu aj detailu: `contracts/finance/categories_list.json`, `contracts/finance/category_aggregate.json`. Merané: `wi189_kos_v_citani_list_a_detail`.",
+  "endpoint": "DELETE /m/finance/books/{b}/categories/{c}",
+  "status": 200,
+  "klice": [
+    "op_id",
+    "seq",
+    "record_hash"
+  ],
+  "typy": {
+    "op_id": "string uuid — id operácie appendnutej do ledger kanála knihy; opakované odoslanie toho istého `op_id` je idempotentný replay (D-35) s jedným efektom",
+    "seq": "integer — poradie záznamu v ledger kanáli knihy (D-25); klient ju neposiela ani nesmie hádať",
+    "record_hash": "string hex 64 znakov — dôkaz, že zrušenie je v logu, nie len v projekcii"
+  },
+  "pozor_kos_nieje_mazanie": "**Riadok ostáva.** `category_id`, `name`, `path` aj `depth` sa nemenia, pribudne len `trashed_on`. Je to D-36 hmotne: referencia minulých transakcií na kategóriu nesmie viesť do nikam a meno zrušenej kategórie nesmie byť navždy spálené. Merané: `wi125_trash_nemaze_riadok_a_nemeni_cestu`.",
+  "pozor_datum_v_operacii": "Dátum koša nesie **operácia** (`data.trashed_on`), nie systémový čas uzla — rovnaká konvencia ako `account_trash` (accounts.rs:1547-1560). Kategória nemá vlastný dátum, z ktorého by sa deň dal odvodiť; keby ho uzol doplnil z `now()`, replay by „dorástol“ a archív by po obnove vyzeral inak ako v deň, kedy sa stal. REST ho dodá z query `?on=` (inak dnes v UTC) a zapíše **do operácie**. Merané: `wi125_datum_kosa_je_v_operacii_replay_nedorastie`.",
+  "pozor_kluc_poviny": "Kľúč `trashed_on` MUSÍ byť prítomný; hodnota smie byť `null`. Absencia = klient zabudol a uzol ju nedoplní (D-64) → 400 `trashed_on_required`. `null` = **z koša von** (obnova), lebo D-36 vyžaduje invertibilitu. Merané: `wi125_absencia_trashed_on_400_hlasne`.",
+  "pozor_podstrom": "Zrušiť smie len kategóriu **bez podstromu**. Kaskádové zrušenie N detí jednou operáciou by bolo niečo, čo používateľ nevyžiadal — preto hlasný kód `category_not_empty` s počtom, nie kaskáda. Kaskáda má byť samostatná karta s vlastným povolením. Merané: `wi125_podstrom_nedostane_kos_hlasny_kod_s_poctom`.",
+  "pozor_agregacia": "**Koš zatiaľ nemení agregáciu** (`…/aggregate`, zostatky, reporty). Nie je to zabudnutie: konvencia, ako sa má koš premietnuť do čísel, je otvorená na karte WI 125 (binárny príznak vylúči kategóriu aj z minulých reportov, kalendárny carve-out ako u účtov D-56 ich mení len odo dňa zrušenia). Ponechať agregáciu nedotknutú je jediný medzistav, ktorý nespieva žiadne minulé číslo a dá sa doplniť ktorýmkoľvek z troch správania bez zmeny dát. Merané: `wi125_trash_zatiaľ_nemeni_agregaciu`.",
+  "pozor_bump_verzie": "**NAMERANÉ (WI 189 opravilo aj toto tvrdenie):** migrácia, ktorá pridala `trashed_on`, je **V15** (`categories::MIGRATION_V15`; V14 patrila indexu `fin_tx_cat` z WI 125 — rebrík posunul súbežný MR, D-62), a teda **`FIN_SCHEMA_VERSION` 14 → 15**. **`FIN_PROJECTION_VERSION` 11 → 12** zostáva, lebo sa mení **definícia súčtu**: feed `fin_category` pribúda stĺpec, takže súčet, ktorý by o koši nič netvrdil, by dal rovnakú hodnotu pre knihu so zrušenou kategóriou aj pre knihu bez nej (D-35: rebuild, nie prepis dát). Merané: `wi125_rebuild_z_logu_dava_ten_isty_strom_vratane_kosa`, `wi125_kos_sa_lisi_v_sucte_teho_zvazku`, stráž `d62_finance_ladder_matches_schema_version`.",
+  "pozor_expected_version": "`expected_version` sa neprijíma — 422 `unknown_field`. `fin_category` nemá stĺpec verzie (na rozdiel od `fin_account` a `fin_transaction`), takže prijať kľúč, ktorý nik neporovnáva, by bola tá istá tichá lživosť, ktorú #1730 opravila pri `txn_update`. Merané: `wi125_expected_version_sa_prijat_nedostane_422`.",
+  "pozor_role": "Zrušiť smie **Vlastník a Správca** (slovník kategórií spravuje rovnako ako príjemcov a štítky, dok 1018 §4). Účtovník, Člen, Čitateľ: 403 `not_manager`. Merané: `wi125_matica_rol_ucetnik_a_citatel_nesmu_zrusit`.",
+  "pozor_odmietnutia": "Kódy, ktoré táto cesta reálne vracia (**NAMERANÉ** zelenými testami v `crates/node/tests/finance_wi125_category_trash.rs` — WI 189 tu opravil dve hodnoty, ktoré fixtúra tvrdila nesprávne): **400** `trashed_on_required` (chýba kľúč), **422** `rejected` (zlý formát dátumu — hlavička `fin.op: data.trashed_on musi byt ISO datum YYYY-MM-DD` NIE JE v tabuľke `REJECT_CODES`, padá to na fallback; merané `wi125_zly_format_datumu_422_rejected`; fixtúra tu dosiaľ tvrdila 400 — klamala), **404** `category_not_found`, **409** `category_not_empty` (podstrom — kategória existuje a dopytu rozumieme, prekáža jej STAV; analógia `tag_in_use`/`payee_in_use`; hláška nesie počet; merané `wi125_podstrom_nedostane_kos_hlasny_kod_s_poctom`; fixtúra tu dosiaľ tvrdila 400 — klamala), **403** `not_manager`, **422** `unknown_field` (akýkoľvek kľúč navyše vrátane `expected_version`, `cascade`, `name`). Obálka `error` + `code` — FE mapuje `code`, nie text (D-68).",
+  "pozor_replay": "**Rozhodnutie #1788:** stráž neznámych kľúčov platí len na **živej** ceste (`ParseMode::Live`). Replay a `rebuild_projection` prijímajú, čo kedy bolo prijaté — logy a archívy na uzloch používateľov nevidíme. Merané: `wi125_ziva_cesta_odmieta_replay_a_rebuild_prijimaju`.",
+  "request": {
+    "endpoint": "DELETE /m/finance/books/{b}/categories/{c}",
+    "klice": [
+      "trashed_on (query parameter `on`, nie telo)"
+    ],
+    "typy": {
+      "trashed_on": "string ISO YYYY-MM-DD — deň koša; default bez `?on=` je dnes v UTC"
+    },
+    "pravidla": [
+      "`category_id` sa berie z **cesty**, nie z tela — dve pravdy o tom, ktorá kategória sa ruší, nie sú prípustné",
+      "telo sa neposiela; neznámy query parameter sa ignoruje len tam, kde to dovoľuje `ListQuery` (inak 422 `unknown_query_param`)",
+      "`?cascade=1` **nie je** implementované — zámerné (pozri `pozor_podstrom`)"
+    ],
+    "priklad": "?on=2026-11-25"
+  }
+}

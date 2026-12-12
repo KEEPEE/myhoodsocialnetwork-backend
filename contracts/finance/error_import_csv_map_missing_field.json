@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_map_missing_field",
+  "error": "csv: map_missing_field: chýba `category`"
+}

@@ -1,0 +1,91 @@
+{
+  "op": "txn_update",
+  "method": "PUT",
+  "path": "/m/finance/books/{book_id}/transactions/{tx_id}",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-74 (WI 54 #669), D-75 (#676), D-79 (#704); nadväznosť na F1 z review !51 (komentár 711)",
+  "vysvetlenie": "Úprava sumy existujúcej transakcie je peňažný vstup rovnako ako jej vytvorenie. Strážca `check_amount_canonical` tu beží (`accounts.rs:799`), ale nekryl ho žiadny príklad — teda prevádzkovo najnebezpečnejšia cesta (klient prepíše sumu) bola bez dôkazu. Bez strážcu by „1000“ znamenalo 10 000 €.",
+  "pozor": "PUT vyžaduje `expected_version` (optimistic locking). Test ho dopĺňa z aktuálneho náhľadu, aby neplatný príklad nespadol na `expected_version` a nie na tvar sumy.",
+  "valid": [
+    {
+      "request": {
+        "amount": "10.00"
+      },
+      "stored_minor": "1000"
+    },
+    {
+      "request": {
+        "amount": "-2.50"
+      },
+      "stored_minor": "-250"
+    },
+    {
+      "request": {
+        "amount": "0.05"
+      },
+      "stored_minor": "5"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "amount": "1000"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "presne tá stonásobná chyba z FE !41 (pozn. 1419) — na úprave transakcie musí byť hlasná tiež"
+    },
+    {
+      "request": {
+        "amount": "10"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "celé číslo bez desatinných miest"
+    },
+    {
+      "request": {
+        "amount": "10.5"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "jedno miesto namiesto dvoch"
+    },
+    {
+      "request": {
+        "amount": "10.005"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "tri miesta — uzol nezaokrúhľuje"
+    }
+  ],
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "1e3"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "exponent nie je desatinné číslo (`is_canonical_decimal`)"
+    },
+    {
+      "request": {
+        "amount": "12."
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "prázdna desatinná časť"
+    },
+    {
+      "request": {
+        "amount": "010.00"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "vedúca nula nie je kanonický tvar"
+    }
+  ]
+}

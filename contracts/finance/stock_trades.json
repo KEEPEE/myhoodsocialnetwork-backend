@@ -1,0 +1,33 @@
+{
+  "count": 2,
+  "items": [
+    {
+      "amount_minor": null,
+      "commission_minor": "500",
+      "created_at": 1767225600,
+      "created_by": "<created_by>",
+      "date": "2026-02-01",
+      "gross_minor": "105000",
+      "lot_id": "f0f0f001-0000-4000-8000-000000000021",
+      "to_stock_id": null,
+      "trade_id": "f0f0f001-0000-4000-8000-000000000011",
+      "trade_type": "buy",
+      "unit_price": "10.5",
+      "units": "100"
+    },
+    {
+      "amount_minor": null,
+      "commission_minor": "0",
+      "created_at": 1767225600,
+      "created_by": "<created_by>",
+      "date": "2026-02-03",
+      "gross_minor": "21000",
+      "lot_id": "f0f0f001-0000-4000-8000-000000000022",
+      "to_stock_id": null,
+      "trade_id": "f0f0f001-0000-4000-8000-000000000012",
+      "trade_type": "buy",
+      "unit_price": "7",
+      "units": "30"
+    }
+  ]
+}

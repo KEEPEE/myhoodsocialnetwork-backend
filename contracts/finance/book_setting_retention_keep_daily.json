@@ -1,0 +1,11 @@
+{
+  "op_id": "<op_id>",
+  "record_hash": "<record_hash>",
+  "seq": 2,
+  "setting": {
+    "effective": 7,
+    "key": "backup.keep_daily",
+    "set": true,
+    "value": "7"
+  }
+}

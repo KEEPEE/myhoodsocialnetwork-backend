@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_overpays_invoice",
+  "error": "payment_link_overpays_invoice: súčet živých noh faktúry <invoice_id> + noha 10000 = 60000 presahuje sumu faktúry 50000"
+}

@@ -1,0 +1,15 @@
+{
+  "op_id": "<op_id>",
+  "payment_link": {
+    "amount_minor": "50000",
+    "created_at": "<created_at>",
+    "created_by": "<created_by>",
+    "invoice_id": "<invoice_id>",
+    "kind": "payment",
+    "link_id": "<link_id>",
+    "trashed_on": null,
+    "tx_id": "<tx_id>"
+  },
+  "record_hash": "<record_hash>",
+  "seq": 6
+}

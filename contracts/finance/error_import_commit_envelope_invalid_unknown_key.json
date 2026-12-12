@@ -1,0 +1,4 @@
+{
+  "code": "import_commit_envelope_invalid",
+  "error": "neznámy kľúč obálky `acount_id` (dovolené: file, account_id, mapping, delimiter, decimal_sep, date_format, header_rows, invert_sign, preset, row_overrides)"
+}

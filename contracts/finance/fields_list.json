@@ -1,0 +1,38 @@
+{
+  "zdroj_rozhodnutia": "F18f (MYHSN-81), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/fields. FE si tento súbor vendoruje v test/contracts/finance/ a testuje proti nemu, takže zoznam kľúčov nie je dohoda dvoch dokumentov, ale overiteľná zmluva.",
+  "endpoint": "GET /m/finance/books/{book_id}/fields?entity=&include_inactive=&after_position=&after_id=&limit=",
+  "klice": ["items", "count"],
+  "klice_položky": ["field_id", "entity", "name", "kind", "precision", "options", "tooltip", "default_value", "show_column", "active", "position", "version", "values_in_use"],
+  "typy": {
+    "field_id": "string uuid",
+    "entity": "transaction | planned_transaction | account | payee | stock_action | asset",
+    "name": "string, unikátny v knihe pre (entity, lower(name))",
+    "kind": "text | integer | decimal | bool | date | time | choice | multichoice",
+    "precision": "integer | null — len pre decimal",
+    "options": "array<string> | null — len pre choice a multichoice",
+    "tooltip": "string | null",
+    "default_value": "string | null — kanonický tvar podľa typu",
+    "show_column": "boolean",
+    "active": "boolean",
+    "position": "integer — prideľuje uzol, klient ho nenastavuje",
+    "version": "integer — optimistic locking (expected_version)",
+    "values_in_use": "integer — počet hodnôt; UI podľa toho vie, či pole môže zmazať"
+  },
+  "pozor_peňažné": "Výpis neobsahuje žiadny kľúč _minor. Vlastné pole typu decimal nie je mena (rozhodnutie na WI 57) — `_minor` patrí peniazom z D-68.",
+  "priklad_položky": {
+    "field_id": "6f0e8400-e29b-41d4-a716-446655440001",
+    "entity": "account",
+    "name": "Fakturačná suma",
+    "kind": "decimal",
+    "precision": 2,
+    "options": null,
+    "tooltip": "Suma na faktúre od odberateľa",
+    "default_value": "0.00",
+    "show_column": true,
+    "active": true,
+    "position": 1,
+    "version": 1,
+    "values_in_use": 3
+  }
+}

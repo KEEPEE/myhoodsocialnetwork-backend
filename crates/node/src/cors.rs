@@ -48,13 +48,13 @@ use serde::Deserialize;
 /// Defaultné povolené webové originy, ak `[http]` v `node.toml` chýba.
 ///
 /// Prvé dva sú pilotné webové originy (F12f: apka na `.1:8080` a jej
-/// doménový alias), zvyšné tri sú **dočasné dev-only** originy merané v F12d
-/// (priamy cross-origin test bez proxy z vývojového kontajnera):
+/// DDNS alias), zvyšné tri sú **dočasné dev-only** originy merané v F12d
+/// (priamy cross-origin test bez proxy z vývojový kontajnera):
 ///
 /// | origin | čo je |
 /// |---|---|
 /// | `http://192.0.2.10:8080` | web apka (F12f), hlavný pilot |
-/// | `http://web.example.com:8080` | ten istý web cez doménový alias |
+/// | `http://web.example.com:8080` | ten istý web cez DDNS alias |
 /// | `http://127.0.0.1:8088` | lokálny vývoj / F12a spike |
 /// | `http://198.51.100.2:8089` | **dev-only**: vývojový kontajner, F12f proxy |
 /// | `http://198.51.100.2:8091` | **dev-only**: vývojový kontajner, F12d priamy test |
@@ -81,7 +81,11 @@ pub fn default_allowed_origins() -> Vec<String> {
 /// bez `[http]` sa spustí rovnako). `allowed_origins` je zoznam **presných**
 /// reťazcov originu (scheme + host + port, bez koncového `/`); porovnávajú
 /// sa presne, lebo to vyžaduje CORS špecifikácia.
+///
+/// WI-84 nález 2: `deny_unknown_fields` — preklep kľúča **vnútri** sekcie
+/// (`allowed_originz`) je tvrdá chyba, nie tiché ignorovanie.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HttpConfig {
     /// Webové originy, ktorým uzol odpovie `Access-Control-Allow-Origin`
     /// a ktoré akceptuje ako `Origin` pri WebSocket handshate.
@@ -208,8 +212,11 @@ mod tests {
 
     /// Spätná kompatibilita: sekcia `[http]` je voliteľná a bez nej sú
     /// defaulty — starý `node.toml` (len `listen`/`data_dir`/`[media]`/
-    /// `[calls]`) sa MUSÍ naďalej naštartovať. Neznáme kľúče serde
-    /// ignoruje, takže sekcia ustojí aj budúce rozšírenie.
+    /// `[calls]`) sa MUSÍ naďalej naštartovať. WI-84 nález 2: vnútri
+    /// sekcie `[http]` už sú neznáme kľúče chyba (`deny_unknown_fields`);
+    /// tento test ich preto nemá — kľúče mimo sekciu tu ignoruje len
+    /// testovací wrapper `Doc`, nie `NodeConfig` (ten je prísny na vrchole
+    /// aj v sekciách).
     #[test]
     fn http_section_is_optional_with_defaults() {
         let bare = parse("listen = \"0.0.0.0:8123\"\ndata_dir = \"./data\"\n");

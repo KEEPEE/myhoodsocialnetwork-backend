@@ -121,16 +121,23 @@ impl ChannelRole {
 
 // --- bitmask práv moderátora ---------------------------------------------
 
-/// Vymazať/odstrániť cudzí príspevok (aplikačná vrstva ho vynúti neskôr;
-/// vo F14a je deklaratívne).
+/// Moderovať kanály (flag/cenzúra) — **deklaratívne**: uzol tento bit
+/// nikde nekontroluje (žiadny `require_perm` ani iné vetvenie naň
+/// nesiahlo); slúži ako budúci slot pre moderátorské operácie.
 pub const MODERATE_CHANNELS: u32 = 1 << 0;
-/// Vymazať cudzí príspevok (deklaratívne vo F14a).
+/// Vymazať cudzí príspevok — **vynucované od F14c (MYHSN-58)**:
+/// `node::deletion::moderation_gate` + `store::ChannelAuthority::can_delete`
+/// a `rank` (rozhodnutie §6 — schopnosť + prísne vyššia hodnosť).
 pub const DELETE_POSTS: u32 = 1 << 1;
 /// Vytvárať pozvánky (`POST /invites`) — **vynucované už vo F14a**.
 pub const INVITE_USERS: u32 = 1 << 2;
-/// Stíšiť účet (deklaratívne vo F14a).
+/// Stíšiť účet — **deklaratívne**: stíšenie cez `POST /channels/{id}/mute`
+/// bráni `api::can_manage_channel` (owner / channel admin / server admin /
+/// moderator s `MANAGE_CHANNELS`), tento bit uzol nikde nekontroluje.
 pub const MUTE_ACCOUNT: u32 = 1 << 3;
-/// Spravovať kanály (deklaratívne vo F14a).
+/// Spravovať kanály — **vynucované od F14c (MYHSN-58)**:
+/// `api::can_manage_channel` (členstvo, role, stíšenie, obálka) a
+/// `api::can_transfer_channel`, plus `media::` rozhodnutie §13.
 pub const MANAGE_CHANNELS: u32 = 1 << 4;
 
 /// Maska všetkých známych bitov. `perms` s bitom mimo tejto masky je

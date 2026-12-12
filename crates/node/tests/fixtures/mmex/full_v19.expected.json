@@ -1,0 +1,313 @@
+{
+  "schema": "mmex-expected/1",
+  "fixture": "full_v19.mmb",
+  "source": "mmex_reports",
+  "read_from": "MMEX 1.9.4 (Ubuntu 24.04 .deb), MMEX lab host (docker mmex-lab, Xvfb + xdotool), 2026-12-02: zostatky uctov z Dashboard (stlpec Balance; Portfolio = 'Cash Balance' v paneli Stocks), sucty kategorii z reportu Reports > Categories > Summary (obdobie All 1970-01-01..2999-12-31 = rok 2025, Currency EUR — sumy v USD/CZK/BTC su MMEX-om prepocitane na EUR), pocet transakcii z All Transactions (SN 1..20), pocet uctov zo zoznamu Accounts > Edit Account, planov zo Scheduled Transactions, majetku z Assets, akcii zo Stock Portfolio: Portfolio",
+  "as_of": "2025-12-31",
+  "db_version": {
+    "user_version": 21,
+    "dataversion": "3"
+  },
+  "account_balances": [
+    {
+      "account": "Bezny ucet EUR",
+      "currency": "EUR",
+      "balance_minor": 313460,
+      "scale": 100
+    },
+    {
+      "account": "Dolarovy ucet USD",
+      "currency": "USD",
+      "balance_minor": 305450,
+      "scale": 100
+    },
+    {
+      "account": "Kreditna karta",
+      "currency": "EUR",
+      "balance_minor": -20000,
+      "scale": 100
+    },
+    {
+      "account": "Hotovost CZK",
+      "currency": "CZK",
+      "balance_minor": 715000,
+      "scale": 100
+    },
+    {
+      "account": "Krypto BTC",
+      "currency": "BTC",
+      "balance_minor": 60000000,
+      "scale": 100000000
+    },
+    {
+      "account": "Hypoteka",
+      "currency": "EUR",
+      "balance_minor": -4950000,
+      "scale": 100
+    },
+    {
+      "account": "Terminovany vklad",
+      "currency": "EUR",
+      "balance_minor": 1015000,
+      "scale": 100
+    },
+    {
+      "account": "Portfolio",
+      "currency": "EUR",
+      "balance_minor": 13800,
+      "scale": 100
+    }
+  ],
+  "category_totals_by_year": [
+    {
+      "category": "Domacnost:Energie:Elektrina",
+      "year": 2025,
+      "total_minor": -7000,
+      "scale": 100
+    },
+    {
+      "category": "Domacnost:Energie:Plyn",
+      "year": 2025,
+      "total_minor": -5000,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2025,
+      "total_minor": -1414,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2025,
+      "total_minor": -34540,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2025,
+      "total_minor": 200000,
+      "scale": 100
+    },
+    {
+      "category": "Investment:Dividend",
+      "year": 2025,
+      "total_minor": 1500,
+      "scale": 100
+    },
+    {
+      "category": "Investment:Interest",
+      "year": 2025,
+      "total_minor": 15000,
+      "scale": 100
+    },
+    {
+      "category": "Investment:Purchase",
+      "year": 2025,
+      "total_minor": -253500,
+      "scale": 100
+    },
+    {
+      "category": "Investment:Sale",
+      "year": 2025,
+      "total_minor": 45800,
+      "scale": 100
+    },
+    {
+      "category": "Other Income",
+      "year": 2025,
+      "total_minor": 900000,
+      "scale": 100
+    },
+    {
+      "category": "Vacation:Travel",
+      "year": 2025,
+      "total_minor": -4004,
+      "scale": 100
+    }
+  ],
+  "counts": {
+    "accounts": 14,
+    "transactions": 20,
+    "scheduled_transactions": 17,
+    "assets": 7,
+    "stocks": 2
+  },
+  "extra": {
+    "note": "vsetko odcitane z obrazoviek MMEX 1.9.4 dna 2026-12-02; peniaze integer minor units",
+    "categories_summary_grand_total_eur_minor": 856842,
+    "categories_summary_group_totals_eur_minor": {
+      "Domacnost": -12000,
+      "Domacnost:Energie": -12000,
+      "Food": -35954,
+      "Income": 200000,
+      "Investment": -191200,
+      "Other Income": 900000,
+      "Vacation": -4004
+    },
+    "dashboard_reconciled": {
+      "Bezny ucet EUR": {
+        "currency": "EUR",
+        "minor": 328000
+      },
+      "Dolarovy ucet USD": {
+        "currency": "USD",
+        "minor": 310000
+      },
+      "Hotovost CZK": {
+        "currency": "CZK",
+        "minor": 750000
+      },
+      "Krypto BTC": {
+        "currency": "BTC",
+        "minor": 50000000,
+        "scale": 100000000
+      }
+    },
+    "dashboard_header_eur_minor_2026_12_02": {
+      "reconciled": 667250,
+      "assets": 18418437,
+      "stock": 235800,
+      "balance": 20101644
+    },
+    "stock_portfolio": {
+      "read_at": "2026-12-02",
+      "market_value_eur_minor": 222000,
+      "invested_eur_minor": 212347,
+      "gain_eur_minor": 9653,
+      "stocks": [
+        {
+          "symbol": "ACME",
+          "shares": 11,
+          "avg_price": "102.1333",
+          "total_cost_minor": 112347,
+          "realized_gain_minor": 4947,
+          "unrealized_gain_minor": 19653,
+          "current_price": "120.0000",
+          "value_minor": 132000
+        },
+        {
+          "symbol": "GLBX",
+          "shares": 20,
+          "avg_price": "50.0000",
+          "total_cost_minor": 100000,
+          "realized_gain_minor": 0,
+          "unrealized_gain_minor": -10000,
+          "current_price": "45.0000",
+          "value_minor": 90000
+        }
+      ]
+    },
+    "assets_view_2026_12_02": {
+      "total_eur_minor": 18418437,
+      "note": "current value assetov so zmenou hodnoty zavisi od dna zobrazenia",
+      "items": [
+        {
+          "name": "Byt Bratislava",
+          "type": "Property",
+          "initial_minor": 15000000,
+          "current_minor": 15874922
+        },
+        {
+          "name": "Auto Skoda",
+          "type": "Automobile",
+          "initial_minor": 2000000,
+          "current_minor": 1503515
+        },
+        {
+          "name": "Chladnicka",
+          "type": "Household Object",
+          "initial_minor": 80000,
+          "current_minor": 80000
+        },
+        {
+          "name": "Obraz",
+          "type": "Art",
+          "initial_minor": 300000,
+          "current_minor": 300000
+        },
+        {
+          "name": "Zlaty prsten",
+          "type": "Jewellery",
+          "initial_minor": 120000,
+          "current_minor": 120000
+        },
+        {
+          "name": "Hotovost v trezore",
+          "type": "Cash",
+          "initial_minor": 500000,
+          "current_minor": 500000
+        },
+        {
+          "name": "Zberatelske mince",
+          "type": "Other",
+          "initial_minor": 40000,
+          "current_minor": 40000
+        }
+      ]
+    },
+    "budget_planner": {
+      "2025": {
+        "income_estimated_minor": 0,
+        "income_actual_minor": 1115000,
+        "expenses_estimated_minor": 192000,
+        "expenses_actual_minor": 61858
+      },
+      "2025-01": {
+        "income_estimated_minor": 0,
+        "income_actual_minor": 200000,
+        "expenses_estimated_minor": 4500,
+        "expenses_actual_minor": 0
+      }
+    },
+    "scheduled_frequencies": [
+      "Once",
+      "Daily",
+      "Weekly",
+      "Every 2 Weeks",
+      "Four Weeks",
+      "Monthly",
+      "Monthly (last day)",
+      "Monthly (last business day)",
+      "Every 2 Months",
+      "Quarterly",
+      "Four Months",
+      "Half-Yearly",
+      "Yearly",
+      "In (n) Days",
+      "In (n) Months",
+      "Every (n) Days",
+      "Every (n) Months"
+    ],
+    "scheduled_autorepeat": {
+      "Manual": 13,
+      "Suggested": 2,
+      "Automated": 2
+    },
+    "deleted_transactions": 1,
+    "statement_locked": {
+      "account": "Bezny ucet EUR",
+      "date": "2025-06-30"
+    },
+    "attachments": {
+      "zip": "full_v19.attachments.zip",
+      "folder_setting": "%DATABASE%",
+      "count": 1
+    },
+    "grm_reports": [
+      "Testy / Majetok prehlad (New Sample Report > Assets)"
+    ],
+    "warning": "plany 'Weekly' a 'Monthly splatka' maju Autorepeat=Automated a datumy v 2026 — MMEX ich pri otvoreni DB moze automaticky zauctovat; fixturu treba citat len-na-citanie",
+    "scheduled_frequencies_note": "17 planov, kazdy s inou volbou z rozbalovacieho zoznamu Repeats (nazvy z toho zoznamu); n: In (n) Days=10, In (n) Months=2, Every (n) Days=14, Every (n) Months=3; Repetitions: Once 1, Daily 5, Yearly 3, In 10 Days 2, In 2 Months 2, ostatne nekonecno"
+  },
+  "omitted": [
+    {
+      "what": "vlastny (uzivatelsky) typ uctu",
+      "reason": "Add Account Wizard v MMEX 1.9.4 ponuka len pevny zoznam 8 typov (Checking, Credit Card, Cash, Loan, Term, Investment, Shares, Asset); volba vlastneho typu v GUI nie je"
+    },
+    {
+      "what": "neaktivny tag",
+      "reason": "Tag Manager v MMEX 1.9.4 ma len Add / Edit (premenovanie) / Delete; prepinac neaktivny pre tag v GUI nie je (neaktivne su v subore kategoria 'Stara_kategoria', skryty prijemca 'Stary obchod' a zatvoreny ucet 'Stary ucet')"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "code": "category_trashed",
+  "error": "category_trashed: kategória <category_id> je v koši (od <date>) — nové priradenie transakcie je zakázané"
+}

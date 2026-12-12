@@ -2,7 +2,7 @@
 # Spustenie: MYHSN_NODE_CONFIG=config/node.toml cargo run -p node
 # (alebo binárka v rovnakom CWD — súbor sa hľadá ako config/node.toml).
 
-# Pilot beží na vývojovom hostovi, port 8123 (overene volny).
+# Pilot beží na pilotnom hostovi, port 8123 (overene volny).
 listen = "0.0.0.0:8123"
 
 # Adresár s dátami uzla (SQLite, media) — vytvorí ho B2.
@@ -90,9 +90,9 @@ mode = "off"
 #      `Origin` rovný vlastnému hostovi (scheme + Host hlavička) sa
 #      prijíma tiež, aby apka nasadená priamo na uzle fungovala.
 #
-# Prvé dva originy sú pilotné webové originy (F12f: apka na .1:8080 a jej
-# doménový alias). Zvyšné tri sú DOČASNÉ dev-only — spike na 127.0.0.1:8088 a
-# priamy cross-origin test z vývojového kontajnera (198.51.100.2) — s TLS/doménou
+# Prvé dva originy sú pilotné webové originy (F12f: webová apka a jej
+# doménový alias). Zvyšné tri sú DOČASNÉ dev-only — spike na 127.0.0.1:8088
+# a priamy cross-origin test z vývojového kontajnera — s TLS/doménou
 # (F12e) sa majú odstrániť: verejný uzol nemá dôvod púšťať originy z
 # docker siete. Autentifikácia je Bearer token, nie cookie, preto uzol
 # neodpovedá `Access-Control-Allow-Credentials`.
@@ -105,3 +105,135 @@ allowed_origins = [
     "http://198.51.100.2:8089",
     "http://198.51.100.2:8091",
 ]
+
+# --- Statické servírovanie web apky (MYHSN-147, WI 584) ---------------------
+# Celá sekcia je VOLITEĽNÁ — jej absencia znamená servírovanie VYPNUTÉ a
+# správanie uzla je identické ako predtým (GET / ostáva textový info o
+# uzle, žiadne statické súbory, žiadny SPA fallback). Spätná kompatibilita:
+# starý node.toml bez [web] sa spustí bez zmeny.
+#
+# Keď [web] zapneš, uzol servíruje preložený Flutter web build
+# (`flutter build web` → obsah `build/web`) z adresára `root`, takže web
+# apka aj API bežia na JEDNOM origine a pre web apku odpadá CORS (hlavičky
+# `[http]` ostávajú pre cross-origin klientov).
+#
+#   root  — ADRESÁR so statickými súbormi web apky (POVINNÝ kľúč sekcie:
+#           [web] bez root je chyba konfigurácie, uzol neštartuje — exit 78).
+#           Obsah adresára musí byť aspoň index.html; cesta mimo root sa
+#           servírovať nedá (path traversal je zablokovaný: `..` segmenty,
+#           percent-kódované `%2e%2e` aj spätné lomítko → 404).
+#   mount — VOLITEĽNÝ, cesta, pod ktorou sa apka servíruje (default `/`).
+#           Napr. `mount = "/app"`: apka beží na /app, API na koreňových
+#           cestách (/healthz, /channels, /ws, /media, …) má prednosť.
+#
+# Správanie pri zapnutej sekcii:
+#   * nezodpovedaným cestám (deep-link / refresh client-side routing)
+#     uzol vráti index.html (SPA fallback),
+#   * index.html (aj SPA fallback) a súbory so STABILNÝM menom majú
+#     Cache-Control: no-cache — prehliadač revaliduje cez Last-Modified
+#     (lacné 304), takže po debute novej verzie apky sa dostane k
+#     všetkým; Cache-Control: public, max-age=31536000, immutable (rok)
+#     dostáva LEN súbor s content-hashom v mene (name-<hash>.ext, hash
+#     ≥ 6 znakov [A-Za-z0-9] s aspoň jednou číslicou tesne pred príponou).
+#     Štandardný flutter build web výstup (main.dart.js,
+#     flutter_bootstrap.js, assets/, fonty, …) hash v menách nemá →
+#     všetko ide cez revalidáciu (BLOCKER #5600 na !330).
+#
+# [web]
+# root = "/srv/myhood/web"
+# mount = "/"
+
+# --- Moduly uzla (F17a, MYHSN-71, rozhodnutie D-36) ------------------------
+# Celá sekcia je VOLITEĽNÁ — jej vynechanie znamená, že všetky moduly, ktoré
+# sú v binárke, sú ZAPNUTÉ (default je zapnuté, nie vypnuté: uzol má ponúkať
+# to, čo obsahuje).
+#
+# `enabled` je **default**, nie autorita. Runtime zmena
+#   POST /admin/modules/<id>/enable | /disable | /purge
+# má prednosť pred TOML a ukladá sa do DB (meta kľúč `module_state:<id>`),
+# takže prežije reštart uzla. Konfiguráciu teda meniť nemusíte — stačí admin
+# API. TOML je východiskový stav pre completely novú inštaláciu.
+#
+# Čo vypnutý modul znamená:
+#   * REST routy `/m/<id>/…` odpovedia 404 {"error":"module_disabled"}
+#     (rozhodnutie D-37: 404, nie 403/444/503 — uzol netvrdí, že niečo je,
+#     keď to nevie obslúžiť),
+#   * WS záznamy druhov tohto modulu padajú s `Reject` EŠTE PRED alokáciou
+#     poradia, takže odmietnutie nenechá dieru v `node_seq`,
+#   * DÁTA sa nemažú. Mazanie je samostatná akcia `purge` a tá vyžaduje
+#     explicitné potvrdenie + platný export bezprostredne pred ňou.
+#
+# `hello` je fiktívny modul spike-u F17a — existuje len preto, aby sa
+# mechanizmus dal otestovať bez viazanosti na skutočnú doménu. Financie (F18)
+# budú mať vlastný modul a vlastnú sekciu. Light build uzla
+# (--no-default-features) modul neobsahuje vôbec: routy `/m/hello/*` v ňom
+# nevzniknú, nie sú len zakázané.
+#
+# Rozhodnutie D-39 (2026-11-20, director): routy `/m/<id>/…` zatiaľ **nemajú
+# autentizáciu** — neautentizovaný klient vie do modulu zapisovať (zmerané na
+# živej binárke: POST bez hlavičky Authorization → 201 a záznam prežil). Kým
+# autentizáciu nepridá karta MYHSN-131, vypíname spike modul už v distribučnej
+# konfigurácii, aby uzol nasadený z tejto vetvy nič neexponoval. Vypnutý modul
+# odpovedá 404 `module_disabled` (D-37) a WS záznamy odmieta pred alokáciou
+# poradia, takže odmietnutie neurobí dieru v `node_seq`.
+[modules]
+# --- Limity modulu (F17b, MYHSN-72) ---------------------------------------
+# Sekcia `[modules.<id>]` nesie okrem `enabled` aj **limity**. Deklaruje ich
+# **samotný modul** (`Module::limits()` = kľúč, východzia hodnota, povolený
+# rozsah) — uzol ich nepozná vopred, a práve preto si ich môže zvoliť aj
+# budúci modul: Financie napríklad `max_books`, `attachment_max_bytes`.
+#
+# Čo uzol urobí s tým, čo sem napíšete:
+#   * celé číslo **v povolenom rozsahu** použije, zvyšok doplní z
+#     deklarovaných východzích hodnôt,
+#   * **neznámy kľúč** (preklep `max_itemz`), **nečíselnú** hodnotu
+#     (`"50"`, `2.5`) a hodnotu **mimo rozsahu** NEPREHLIADNE. Taký modul
+#     dostane `state = error`, jeho cesty sú zamknuté (REST 404
+#     {"error":"module_disabled"}, WS `Reject` ešte pred alokáciou poradia),
+#     ale **uzol nepadne** — rozhodnutie D-38. Dôvod je v logu a v
+#     `GET /admin/modules` (pole `limits_error`).
+#     Prečo nie „len varovať a nechať východzí limit“: limit je bezpečnostné
+#     opatrenie a tichá východzía hodnota je presne to, čo operátor chcel
+#     sprísniť. Prečo nie „pád uzla pri preklepe“: pri neplatnom TOML sa
+#     `load_config()` vráti na úplné defaulty, takže by preklep v limite
+#     ticho zrazil `listen` a `data_dir` celému uzlu.
+#   * runtime override (meta kľúč `module_limits:<id>`, JSON objekt) má
+#     prednosť pred TOML a prežíva reštart — tá istá per-uzol cesta, akú
+#     používa admin API na prepínanie modulu.
+#
+# Limity modulu `hello` (deklarácia: `crates/core/src/modules.rs`,
+# `hello::limits()`):
+#   max_items       = 100        rozsah 0..=100000      koľko položiek drží
+#   label_max_chars = 64         rozsah 1..=1024        dĺžka popisku položky
+#   qty_max         = 1000000    rozsah 1..=1000000000  maximálna hodnota qty
+#
+# Vynucujú sa na REST (`/m/hello/items`) aj na WS (záznam druhu `hello_item`).
+# Zmena v TOML platí od ďalšieho štartu uzla; zmena cez override okamžite.
+hello = { enabled = false, max_items = 100, label_max_chars = 64, qty_max = 1000000 }
+
+# **F18a (MYHSN-76):** Financie — knihy, nastavenia, členstvo (D-35).
+# Vypnutie ponechá dáta (disable nemaže, D-36); cesty `/m/finance/*`
+# odpovedia 404 a `fin.op` (kind 15) sa odmietne pred alokáciou poradia.
+# **D-39 (interim):** rovnako ako `hello` je modul v dodávanej konfigurácii
+# **vypnutý** — routy `/m/*` ešte nemajú autentizáciu (MYHSN-131) a kým nie
+# je D-39 rozhodnuté, žiadny F18 endpoint nesmie byť verejne zapnutý.
+# Kto chce Financie teraz, zapne ich vedome (TOML alebo admin override).
+finance = { enabled = false }
+
+# --- Stropy tvorby kanálov (MYHSN-128) ------------------------------------
+# Celá sekcia je VOLITEĽNÁ — jej vynechanie znamená tieto defaulty, takže
+# existujúci node.toml sa spustí bez zmeny (rovnaký vzor ako [media]).
+# Bez týchto stropov vedel JEDEN registrovaný účet zaplaviť uzol kanálmi.
+[channels]
+# Strop group kanálov, ktorých je účet **ownerom** (group kanál = kanál s
+# nastaveným channels.owner; legacy/verejné kanály ownera nemajú a nikdy sa
+# nepočítajú). Kanál po prevode ownera slot uvoľní — schéma neuchováva
+# „kto kanál historicky založil“. `0` = group kanály úplne zakázané.
+max_group_channels_per_account = 50
+# Klzné okno POST /channels: 10 za minútu na **účet** (autentizovaný
+# volajúci). GET /channels limitovaný NIE JE — brána by sa vyberala bežné
+# čítanie. Nad limitom: 429 rate_limited (+ Retry-After).
+create_per_minute_account = 10
+# 20 za minútu na **TCP peer IP**. `X-Forwarded-For` sa NIKDY nedôveruje —
+# falšuje ho každý klient a uzol nestojí za proxy.
+create_per_minute_ip = 20

@@ -1,0 +1,30 @@
+{
+  "account_id": "<account_id>",
+  "applied": 2,
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "currency_scale": 2,
+  "detected_format": "ofx",
+  "duplicate_fitid_skipped": 1,
+  "duplicate_fitids": [
+    {
+      "fitid": "FIX-1",
+      "reason": "in_file",
+      "record_no": 3
+    }
+  ],
+  "file_fingerprint": "3ef89d3d2ff1898563e826659b0aaec5679c1f54ccd5178b8ec1cd7a82362356",
+  "limit_bytes": 33554432,
+  "not_imported": {
+    "payee_name": 3,
+    "transaction_type": 3
+  },
+  "ofx_format": "SGML",
+  "ops_total": 2,
+  "per_table": {
+    "fin_transaction": 2
+  },
+  "records_total": 3,
+  "size_bytes": 880,
+  "skipped_already_applied": 0
+}

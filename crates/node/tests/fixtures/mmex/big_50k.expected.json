@@ -1,0 +1,595 @@
+{
+  "schema": "mmex-expected/1",
+  "fixture": "big_50k.mmb",
+  "source": "mmex_reports",
+  "read_from": "MMEX 1.9.4, MMEX lab host (docker mmex-lab, Xvfb + xdotool), 2026-12-02: 50 000 riadkov importovanych cez File > Import from > CSV File (dialog: Imported 50000, Errored 0); zostatok z Account View 'Hlavny ucet'; sucty z reportu Categories > Summary s datumovym rozsahom 01/01..12/31 pre kazdy rok 2020-2024 (prepis overeny proti Grand Total kazdeho roka v tom istom reporte)",
+  "as_of": "2024-12-31",
+  "db_version": {
+    "user_version": 21,
+    "dataversion": "3"
+  },
+  "account_balances": [
+    {
+      "account": "Hlavny ucet",
+      "currency": "EUR",
+      "balance_minor": 18815781,
+      "scale": 100
+    }
+  ],
+  "category_totals_by_year": [
+    {
+      "category": "Automobile:Gas",
+      "year": 2020,
+      "total_minor": -4859376,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Maintenance",
+      "year": 2020,
+      "total_minor": -5131496,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Parking",
+      "year": 2020,
+      "total_minor": -5157459,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2020,
+      "total_minor": -5183038,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Gas",
+      "year": 2020,
+      "total_minor": -5197395,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Internet",
+      "year": 2020,
+      "total_minor": -4549791,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Rent",
+      "year": 2020,
+      "total_minor": -4569446,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Telephone",
+      "year": 2020,
+      "total_minor": -4969266,
+      "scale": 100
+    },
+    {
+      "category": "Education:Books",
+      "year": 2020,
+      "total_minor": -5521241,
+      "scale": 100
+    },
+    {
+      "category": "Education:Tuition",
+      "year": 2020,
+      "total_minor": -4729946,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2020,
+      "total_minor": -4911697,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2020,
+      "total_minor": -9882334,
+      "scale": 100
+    },
+    {
+      "category": "Gifts",
+      "year": 2020,
+      "total_minor": -5313152,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Physician",
+      "year": 2020,
+      "total_minor": -5372777,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Prescriptions",
+      "year": 2020,
+      "total_minor": -4859834,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Clothing",
+      "year": 2020,
+      "total_minor": -5307626,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Furnishing",
+      "year": 2020,
+      "total_minor": -5022843,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2020,
+      "total_minor": 108195231,
+      "scale": 100
+    },
+    {
+      "category": "Leisure:Movies",
+      "year": 2020,
+      "total_minor": -5313565,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Gas",
+      "year": 2021,
+      "total_minor": -4970996,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Maintenance",
+      "year": 2021,
+      "total_minor": -5309244,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Parking",
+      "year": 2021,
+      "total_minor": -5023739,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2021,
+      "total_minor": -4657160,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Gas",
+      "year": 2021,
+      "total_minor": -5190547,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Internet",
+      "year": 2021,
+      "total_minor": -5228014,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Rent",
+      "year": 2021,
+      "total_minor": -5294013,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Telephone",
+      "year": 2021,
+      "total_minor": -4701992,
+      "scale": 100
+    },
+    {
+      "category": "Education:Books",
+      "year": 2021,
+      "total_minor": -4703817,
+      "scale": 100
+    },
+    {
+      "category": "Education:Tuition",
+      "year": 2021,
+      "total_minor": -4914127,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2021,
+      "total_minor": -5130367,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2021,
+      "total_minor": -10048558,
+      "scale": 100
+    },
+    {
+      "category": "Gifts",
+      "year": 2021,
+      "total_minor": -5234155,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Physician",
+      "year": 2021,
+      "total_minor": -5194372,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Prescriptions",
+      "year": 2021,
+      "total_minor": -5222794,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Clothing",
+      "year": 2021,
+      "total_minor": -4874278,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Furnishing",
+      "year": 2021,
+      "total_minor": -4785840,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2021,
+      "total_minor": 99228081,
+      "scale": 100
+    },
+    {
+      "category": "Leisure:Movies",
+      "year": 2021,
+      "total_minor": -5061264,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Gas",
+      "year": 2022,
+      "total_minor": -5230104,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Maintenance",
+      "year": 2022,
+      "total_minor": -5177089,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Parking",
+      "year": 2022,
+      "total_minor": -5291368,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2022,
+      "total_minor": -4902561,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Gas",
+      "year": 2022,
+      "total_minor": -4893927,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Internet",
+      "year": 2022,
+      "total_minor": -5522090,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Rent",
+      "year": 2022,
+      "total_minor": -4583008,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Telephone",
+      "year": 2022,
+      "total_minor": -5041968,
+      "scale": 100
+    },
+    {
+      "category": "Education:Books",
+      "year": 2022,
+      "total_minor": -4691935,
+      "scale": 100
+    },
+    {
+      "category": "Education:Tuition",
+      "year": 2022,
+      "total_minor": -5489151,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2022,
+      "total_minor": -5002436,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2022,
+      "total_minor": -9537470,
+      "scale": 100
+    },
+    {
+      "category": "Gifts",
+      "year": 2022,
+      "total_minor": -5096743,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Physician",
+      "year": 2022,
+      "total_minor": -5129256,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Prescriptions",
+      "year": 2022,
+      "total_minor": -4827153,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Clothing",
+      "year": 2022,
+      "total_minor": -4943962,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Furnishing",
+      "year": 2022,
+      "total_minor": -4699279,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2022,
+      "total_minor": 98398153,
+      "scale": 100
+    },
+    {
+      "category": "Leisure:Movies",
+      "year": 2022,
+      "total_minor": -5128475,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Gas",
+      "year": 2023,
+      "total_minor": -4687700,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Maintenance",
+      "year": 2023,
+      "total_minor": -5175882,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Parking",
+      "year": 2023,
+      "total_minor": -4666936,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2023,
+      "total_minor": -5047876,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Gas",
+      "year": 2023,
+      "total_minor": -5095361,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Internet",
+      "year": 2023,
+      "total_minor": -5266677,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Rent",
+      "year": 2023,
+      "total_minor": -4744379,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Telephone",
+      "year": 2023,
+      "total_minor": -4834471,
+      "scale": 100
+    },
+    {
+      "category": "Education:Books",
+      "year": 2023,
+      "total_minor": -4954551,
+      "scale": 100
+    },
+    {
+      "category": "Education:Tuition",
+      "year": 2023,
+      "total_minor": -4613664,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2023,
+      "total_minor": -5436814,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2023,
+      "total_minor": -10267320,
+      "scale": 100
+    },
+    {
+      "category": "Gifts",
+      "year": 2023,
+      "total_minor": -5002193,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Physician",
+      "year": 2023,
+      "total_minor": -4963204,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Prescriptions",
+      "year": 2023,
+      "total_minor": -5213629,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Clothing",
+      "year": 2023,
+      "total_minor": -5389950,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Furnishing",
+      "year": 2023,
+      "total_minor": -5372650,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2023,
+      "total_minor": 93874724,
+      "scale": 100
+    },
+    {
+      "category": "Leisure:Movies",
+      "year": 2023,
+      "total_minor": -5400629,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Gas",
+      "year": 2024,
+      "total_minor": -4962990,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Maintenance",
+      "year": 2024,
+      "total_minor": -5108395,
+      "scale": 100
+    },
+    {
+      "category": "Automobile:Parking",
+      "year": 2024,
+      "total_minor": -5127502,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2024,
+      "total_minor": -5070581,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Gas",
+      "year": 2024,
+      "total_minor": -4807207,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Internet",
+      "year": 2024,
+      "total_minor": -5258097,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Rent",
+      "year": 2024,
+      "total_minor": -4840404,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Telephone",
+      "year": 2024,
+      "total_minor": -4849016,
+      "scale": 100
+    },
+    {
+      "category": "Education:Books",
+      "year": 2024,
+      "total_minor": -5275213,
+      "scale": 100
+    },
+    {
+      "category": "Education:Tuition",
+      "year": 2024,
+      "total_minor": -4899216,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2024,
+      "total_minor": -4718208,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2024,
+      "total_minor": -10779051,
+      "scale": 100
+    },
+    {
+      "category": "Gifts",
+      "year": 2024,
+      "total_minor": -4723500,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Physician",
+      "year": 2024,
+      "total_minor": -5452685,
+      "scale": 100
+    },
+    {
+      "category": "Healthcare:Prescriptions",
+      "year": 2024,
+      "total_minor": -4974735,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Clothing",
+      "year": 2024,
+      "total_minor": -4876219,
+      "scale": 100
+    },
+    {
+      "category": "Homeneeds:Furnishing",
+      "year": 2024,
+      "total_minor": -5321172,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2024,
+      "total_minor": 98057173,
+      "scale": 100
+    },
+    {
+      "category": "Leisure:Movies",
+      "year": 2024,
+      "total_minor": -5173970,
+      "scale": 100
+    }
+  ],
+  "counts": {
+    "accounts": 1,
+    "transactions": 50000
+  }
+}

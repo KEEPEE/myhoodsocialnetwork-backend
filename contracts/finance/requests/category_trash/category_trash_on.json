@@ -1,0 +1,38 @@
+{
+  "zdroj_rozhodnutia": "WI 125 (F18e rez 2 — `category_trash`), D-74 (request fixtures sú zmluva, nie komentár), D-37 (tvar validuje tou istou vetvou WS aj REST: `categories::validate_shape` + `accounts::opt_date`), D-64 (absencia kľúča nie je vymazanie), D-36 (disable nemaže, operácia je invertibilná)",
+  "vysvetlenie": "Request fixture poľa `trashed_on` pri **zrušení** kategórie. Každý príklad sa **prehraje proti skutočnému handleru** (test `wi125_request_fixtury_trash_drzia_skutočný_handler`), takže toto nie je opis pravidiel ale overiteľná zmluva: ak uzol zmení hranicu alebo kód, test sčervenie.",
+  "namespace_adresar": "contracts/finance/requests/category_trash/ — D-74 test peňažných fixtures (`contracts/finance/requests/*.json`) vyžaduje od každého súboru kľúč `field`. Nepeňažná fixture vedľa nich by ten test rozstrelila; adresárový namespace je zámok (rovnaké ako requests/payees/ z WI 124, requests/categories/ z WI 56 a requests/category_rename/ z WI 168). **Nie** v requests/categories/: tie prehráva test `wi56_request_fixtures_držia_skutočný_handler` proti `POST …/categories` (create) a iné pravidlo by tam falošne zlyhalo.",
+  "endpoint": "DELETE /m/finance/books/{b}/categories/{c}",
+  "pole": "trashed_on",
+  "pravidla": "Kľúč je **povinný**, hodnota smie byť `null`. Formát: ISO `YYYY-MM-DD` (overuje `accounts::opt_date`, tá istá funkcia ako pri `account_trash` — D-37 zakazuje druhú kópiu validácie dátumu). `null` = obnova z koša. Absencia kľúča NIE je dnes: je to zabudnutie a uzol ho nedoplní (D-64) → 400 `trashed_on_required`.",
+  "pripady": [
+    {
+      "popis": "deň koša — platné a neplatné hodnoty",
+      "valid": [
+        "2026-11-25",
+        "2026-01-01",
+        "1999-12-31"
+      ],
+      "invalid": [
+        {
+          "value": "2026-11-25T12:00:00",
+          "status": 422,
+          "kod": "rejected",
+          "hlaska_obsahuje": "ISO datum",
+          "dovod": "datetime nie je dátum; kalendárna hranica sa porovnáva s `date` transakcií (D-56), čas by porovnanie rozbila"
+        },
+        {
+          "value": "25.11.2026",
+          "status": 422,
+          "kod": "rejected",
+          "hlaska_obsahuje": "ISO datum",
+          "dovod": "nie ISO — zoradenie reťazcov by nebolo chronologické"
+        }
+      ]
+    }
+  ],
+  "pozor_kluc_navyse": "Test zámerné nepoužíva telo s kľúčom navyše — tie sú samostatné tvrdenia (`wi125_expected_version_sa_prijat_nedostane_422`, `wi125_cascade_nieje_implementovane_422`), lebo ich kód (`unknown_field`) vzniká na inej vrstve ako chyba poľa a zmes by zakryla, ktorá vrstva rozhodla.",
+  "pozor_kod_rejected": "ZMERANÁ skutočnosť, nie idealizovaný návrh: neplatný formát dátumu má strojový kód `rejected` (fallback), lebo hlavička `fin.op: data.trashed_on musi byt ISO datum` NIE JE v tabuľke `REJECT_CODES` v `rest_accounts.rs`. FE (D-68) preto na tejto vetve NESMIE rozlišovať podľa kódu. Zmapovať hlavičku na `invalid_date` je samostatná karta (tá istá medzira ako `icon_too_long`, `account_number_too_long`). Napísať do fixtúry kód, ktorý uzol nepoužíva, by bolo klamstvo, proti ktorému by FE naprogramoval.",
+  "pozor_query_param": "Hodnota sa posiela v query `?on=`. Hodnota s medzerou na konci sa nedá ani odoslať (`InvalidUriChar` — axum ani nepočuje), preto fixtúra neobsahuje cases s medzerou; orezávanie by bol výklad, ktorý uzol nerobí a nesmie robiť (D-64).",
+  "pozor_prazdne_on": "ZMERANÉ, a nie je to idealizovaný návrh: `?on=` s prázdnu hodnotou **nie je odmietnutie** — `ListQuery::expected_on()` prázdnu hodnotu vyfiltruje a handler doplní **dnes v UTC** (rest_categories.rs, rovnaký fallback ako `trash_account`). Prázdny reťazec sa teda nesmie objaviť medzi neplatnými hodnotami, lebo uzol naň odpovie 200. Uzamyká to test `wi125_prazdne_on_dnes_v_utc` (porovnáva s `date('now')` v SQLite, teds s tou istou UTC základňou). To, že explicitne prázdna hodnota ticho znamená „dnes\", je sporné (D-64: absencia nie je vymazanie ani hodnota) a je to **zdedené správanie** po `account_trash` — meniť ho na tejto karte by znamenalo ticho zmeniť aj koš účtov; evidujem to samostatne."
+}

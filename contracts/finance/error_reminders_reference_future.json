@@ -1,0 +1,4 @@
+{
+  "code": "reminder_reference_future",
+  "error": "reference '2999-01-01' je v budúcnosti — uzol nesmie upomínať dlh, ktorý ešte nenastal, a riadok s generated_on v budúcnosti by blokoval skutočnú upomienku"
+}

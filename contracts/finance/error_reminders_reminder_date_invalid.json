@@ -1,0 +1,4 @@
+{
+  "code": "reminder_date_invalid",
+  "error": "reference '2026-02-30' nie je kalendárne platný deň YYYY-MM-DD"
+}

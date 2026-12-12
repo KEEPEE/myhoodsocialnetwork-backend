@@ -1,0 +1,29 @@
+{
+  "endpoint": "POST /m/finance/books/{b}/assets/{a}/restore",
+  "klice": [
+    "op_id",
+    "record_hash",
+    "seq"
+  ],
+  "pozor_odmietnutia": "Kódy, ktoré táto cesta reálne vracia (merané v `crates/node/tests/wi496_asset_restore.rs`): **409** `asset_not_trashed` (majetok nie je v koši — obnovovať sa nedá), **404** `asset_not_found` (riadok neexistuje), **409** `asset_name_exists` (meno medzitým obsadil iný živý majetok; parciálny index `fin_asset_name_live`), **409** `expected_version` (nezhoda optimistického zámku), **403** `not_manager` (rola bez práva `asset_trash`), **404** `book_not_found` (nečlen), **422** `unknown_field` (neznámy kľúč tela). Obálka `error` + `code` — FE mapuje `code`, nie text (D-68).",
+  "pozor_operacia": "Obnova je samostatný OP_TYPE `asset_restore` (WI 496, variant A karty) — nie `asset_trash` s null ako u transakcií a kategórií. `apply` vymaže `trashed_at` (NULL je výsledok, nie vstup operácie) a **nesiahne** na `closed_at`: kôš a uzávera sú dve rôzne skutočnosti (#4581). Merané: `wi496_obnova_po_kosi_vyrazi_trashed_at_a_majetok_sa_vracia_do_zoznamu`, `wi496_obnova_nesmie_zrusit_uzaveru`.",
+  "pozor_role": "Handler volá `require_action(…, asset_trash)` — tú istú akciu ako kôš, lebo obnovuje to, čo smel vyhodiť (rovnaké péro ako `restore_txn` zdieľajúce `txn_delete`). Vlastník a Správca 200; Účtovník/Člen/Čitateľ 403 `not_manager`. Merané: `wi496_brana_rola_bez_prava_asset_trash_je_403_not_manager`.",
+  "request": {
+    "endpoint": "POST /m/finance/books/{b}/assets/{a}/restore",
+    "pravidla": [
+      "`asset_id` sa berie z **cesty**, nie z tela — dve pravdy o tom, ktorá položka sa obnovuje, nie sú prípustné",
+      "telo je povinné (`CodedJson`), prázdny objekt `{}` je platný",
+      "`expected_version` je voliteľné pole tela a putuje do **obálky** operácie, nie do `data` (D-64)",
+      "`trashed_at` sa v tele neposiela — obnova nemaže dátum, ona ho vymaže"
+    ],
+    "telo": {
+      "expected_version": "voliteľné, integer"
+    }
+  },
+  "status": 200,
+  "typy": {
+    "op_id": "string uuid v4 — id operácie `asset_restore` appendnutej do ledger kanála knihy",
+    "record_hash": "string hex 64 znakov — dôkaz, že obnova je v logu, nie len v projekcii",
+    "seq": "integer — poradie záznamu v ledger kanáli knihy (D-25); klient ho neposiela"
+  }
+}

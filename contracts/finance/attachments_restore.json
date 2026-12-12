@@ -1,0 +1,24 @@
+{
+  "already_present": 0,
+  "archive_id": "inline",
+  "book_id": "<new_book_id>",
+  "entry_count": 1,
+  "missing_attachments": {
+    "attachments_bytes": "29",
+    "attachments_count": "1",
+    "attachments_excluded": false,
+    "items": [
+      {
+        "attachment_id": "<attachment_id_beta>",
+        "media_id": "<media_id_beta>",
+        "name": "fix-beta.pdf",
+        "reason": "not_in_archive",
+        "size": "29",
+        "tx_id": "<tx_id>"
+      }
+    ]
+  },
+  "rejected": [],
+  "restored": 1,
+  "source_book_id": null
+}

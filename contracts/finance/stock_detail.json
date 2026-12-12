@@ -1,0 +1,12 @@
+{
+  "account_id": "<account_id>",
+  "created_at": 1767225600,
+  "created_by": "<created_by>",
+  "name": "ACME Industries",
+  "note": "",
+  "opened_on": "2026-01-05",
+  "stock_id": "f0f0f001-0000-4000-8000-000000000001",
+  "symbol": "ACME",
+  "units": "130",
+  "version": 1
+}

@@ -1,0 +1,28 @@
+{
+  "count": 1,
+  "items": [
+    {
+      "account_id": "<account_id>",
+      "account_number": null,
+      "balance_as_of": "9999-12-31",
+      "balance_basis": "all",
+      "balance_minor": "2000",
+      "closed_on": null,
+      "credit_limit_minor": "50000",
+      "currency": "EUR",
+      "currency_scale": 2,
+      "favorite": false,
+      "icon": null,
+      "initial_balance_minor": "1250",
+      "initial_date": null,
+      "lock_from": null,
+      "name": "Kontrtný účet",
+      "parent_id": null,
+      "position": 0,
+      "status": "open",
+      "trashed_on": null,
+      "type": "credit_card",
+      "version": 1
+    }
+  ]
+}

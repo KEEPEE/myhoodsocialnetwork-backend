@@ -1,0 +1,30 @@
+{
+  "fs_isolation": "<fs_isolation>",
+  "network_isolation": "<network_isolation>",
+  "plugins": [
+    {
+      "author": "MyHood Test",
+      "enabled": true,
+      "id": "sk.myhood.test-plugin",
+      "license": "MIT",
+      "name": "Test doplnok",
+      "permissions": {
+        "max_memory_mb": 2048,
+        "max_output_mb": 64,
+        "max_runtime_s": 120,
+        "network": false
+      },
+      "platform_ok": true,
+      "provides": [
+        {
+          "from": "csv",
+          "kind": "converter",
+          "needs_secret": null,
+          "to": "mmb"
+        }
+      ],
+      "source_url": null,
+      "version": "1.0.0"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 124), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/payees. FE si tento súbor vendoruje v test/contracts/finance/ a testuje proti nemu, takže zoznam kľúčov nie je dohoda dvoch dokumentov, ale overiteľná zmluva.",
+  "endpoint": "GET /m/finance/books/{book_id}/payees?include_inactive=&after_name=&after_id=&limit=",
+  "klice": ["items", "count"],
+  "klice_položky": ["payee_id", "name", "active", "created_at", "version", "uses", "ico", "dic", "ic_dph", "iban"],
+  "typy": {
+    "payee_id": "string uuid — generuje uzol, klient ho nenavrhuje (D-35: ID nesie operácia)",
+    "name": "string 1..200, unikátny v knihe pre lower(name) medzi aktívnymi; medzery povolené (príjemca je meno organizácie)",
+    "active": "boolean — D-36: zrušenie je active=false, nikdy nie zmazanie riadku",
+    "created_at": "integer unix sekundy — dáva uzol, nie klient",
+    "version": "integer — optimistic locking (expected_version)",
+    "uses": "integer — počet transakcií + riadkov splitu, ktoré príjemcu používajú; UI podľa toho vie, že zrušenie nemaže minulosť",
+    "ico": "string|null — IČO, práve 8 číslic (WI 372 časť a, #5771); 400 `tax_ico_invalid` inak",
+    "dic": "string|null — DIČ, 8 až 10 alfanumerických bez medzier (WI 372); 400 `tax_dic_invalid` inak",
+    "ic_dph": "string|null — IČ DPH `SK`+10 číslic alebo iný EU tvar (len tvar, žiadna online kontrola, #5771); 400 `tax_ic_dph_invalid` inak",
+    "iban": "string|null — IBAN tvar ISO 13616 bez medzier s checksumom mod 97 (WI 372); 400 `tax_iban_invalid` inak"
+  },
+  "pozor_peňažné": "Výpis neobsahuje žiadny kľúč _minor — slovník príjemcov nie je mena (D-68).",
+  "pozor_danove_udaje": "Daňové kľúče sú voliteľné a vracajú sa ako null, ak údaj nie je nastavený — nikdy nie prázdny reťazec (D-64, #5771). Vymazanie je explicitny `null` v PUT; absencia kľúča nemení nič. Faktúra nemaže tieto hodnoty spätne: jej counterparty_* sú snimka z casu vystavenia (#5772).",
+  "pozor_absencia": "Transakcia bez príjemcu má payee_id null, nie prázdny retazec (D-64: absencia nie je vymazanie).",
+  "pozor_created_by": "Položka zámerne neobsahuje `created_by` — karta ho nedefinuje a ani výpis, ani brána ho nepotrebujú; pridávať stĺpec, ktorý nič nečíta a ktorý sa hashuje v súčte, by bola premenná bez správcu.",
+  "priklad_položky": {
+    "payee_id": "6f0e8400-e29b-41d4-a716-446655440002",
+    "name": "Coffeina s.r.o.",
+    "active": true,
+    "created_at": 1764000000,
+    "version": 1,
+    "uses": 3,
+    "ico": "44047771",
+    "dic": "2020440477",
+    "ic_dph": "SK2020440477",
+    "iban": "SK8411000000099700000006"
+  }
+}

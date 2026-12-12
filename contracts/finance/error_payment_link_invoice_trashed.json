@@ -1,0 +1,4 @@
+{
+  "code": "invoice_trashed",
+  "error": "invoice_trashed: faktúra <invoice_id> je v koši — prepojenie je zakázané (D-36)"
+}

@@ -1,0 +1,17 @@
+{
+  "count": 1,
+  "filters": [
+    {
+      "created_at": 1767225600,
+      "dropped_ids": [],
+      "filter_id": "<filter_id>",
+      "last_used_at": null,
+      "name": "Mesacne EUR",
+      "params": {
+        "category_id": "<category_id>",
+        "from": "2026-01-01",
+        "to": "2026-01-31"
+      }
+    }
+  ]
+}

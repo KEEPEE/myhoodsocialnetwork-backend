@@ -1,0 +1,53 @@
+{
+  "zdroj_rozhodnutia": "WI 60 (F18i rez 2 — REST dvere pre `txn_reconcile`), rez 1 = WI 60 F18i v `main` (operácia, validácia, brána, aplikácia), D-37 (REST a WS idú tou istou operáciou, dvere neprepisujú), D-69 (BE fixture = zdroj pravdy, FE si ju vendoruje), D-68 (FE mapuje `(HTTP, strojový kód)`; text `error` sa prekladá a nie je identifikátor), D-64 (žiadne pole nesmie zmiznúť; absencia pole nie je vymazanie), D-74 (`expected_version` sa v tele nedokresľuje, ak ho model nemá)",
+  "vysvetlenie": "Odpoveď `POST /m/finance/books/{b}/transactions/reconcile` — uzol potvrdí **hromadné** odsúhlasenie transakcií v jednej knihe. Kľúče aj typy sú ZMERANÉ zo živého handlera (test `f18i_rez2_fixtura_reconcile_drzi_zivu_odpoved` v `crates/node/tests/finance_f18i_rez2_rest.rs`), nie prepísané z opisu karty. Odpoveď je **ack operácie**, nie náhľad na položky: čo sa stalo s každou transakciou, si klient prečíta z `GET /m/finance/books/{b}/transactions/{t}` (alebo z feedu súčtu).",
+  "endpoint": "POST /m/finance/books/{b}/transactions/reconcile",
+  "status": 200,
+  "klice": [
+    "op_id",
+    "seq",
+    "record_hash"
+  ],
+  "typy": {
+    "op_id": "string uuid — id operácie, ktoré uzol appendol do ledger kanála knihy; pri opakovanom odoslaní **rovnakého** `op_id` je druhá operácia idempotentný replay (D-35) a efekt je jeden",
+    "seq": "integer — poradie záznamu v ledger kanáli knihy; pečiatka uzla (D-25), klient ju neposiela ani si ju nesmie hádať",
+    "record_hash": "string hex 64 znakov — hash appendnutého záznamu; dôkaz, že operácia je v logu, nie len v projekcii"
+  },
+  "pozor_ziadne_tx_id": "Na rozdiel od `POST …/transactions` táto odpoveď **neobsahuje** `tx_id`. Id položiek pozná klient — poslal ich. `tx_id` vstrekuje do ack len `create_txn`; hromadné odsúhlasenie nepridáva vlastné id, a keby ho pridalo, porušilo by D-64 z pohľadu FE (nové pole bez dôvodu).",
+  "pozor_davka": "**Celá dávka je jedna operácia** — jeden `op_id`, jeden `seq`, jeden `record_hash`, jeden append do logu. Buď sa odsúhlasia **všetky** položky naraz, alebo žiadna: chýbajúca položka, duplicitný id alebo neplatný stav zamietnu celú operáciu a **ani jedna** transakcia sa nezmení (meria `f18i_rez2_chybajuca_polozka_404_txn_not_found_a_atomicita`). FE preto nesmie po 404 skúšať poslať zvyšok dávky samostatne bez toho, aby vedel, ktorá položka chybala — presne to hovorí `code`.",
+  "pozor_stavy": "`status` v tele je **kód odsúhlasenia**, nie stav transakcie všeobecne: `reconciled` | `followup` | `unreconciled` (`RECONCILE_STATUSES`). Slovo `confirmed` v slovníku **nie je** a `void`/`duplicate` (zrušenie, duplikát — patrí na `txn_update`) sa odsúhlasením nastaviť nedajú: 400 `invalid_status`. Každá odsúhlasená položka dostane nový stav a `version + 1`; **follow-up pole sa nesmie meniť** (D-64) — odsúhlasenie ho siaha len vtedy, keď ho klient posiela, a to neposiela.",
+  "pozor_pole_followup": "Pole `followup` (textová poznámka, max 64 znakov, bez riadiacich znakov) **neniesou** dvere na odsúhlasenie — nastavuje sa na `POST …/transactions` a `PUT …/transactions/{t}`. Jeho dve odmietnutia sú však kódy tejto cesty, lebo FE ich inak nedostane: 400 `followup_too_long`, 400 `followup_control_chars`. (Deklarovaný vedľajší účinok mapovania: pred WI 60 rez 2 vracali tieto dve chyby na create/update všeobecné 422 `rejected`; status sa **nezmenil** na iný kód pre iné chyby, len sa spresnil strojový kód, podľa ktorého FE rozlišuje hlášku.)",
+  "pozor_odmietnutia": "Kódy, ktoré táto cesta reálne vracia (merané v `crates/node/tests/finance_f18i_rez2_rest.rs`, chybové obálky v `contracts/finance/error_*.json`): **400** `empty_tx_ids` (prázdny zoznam — operácia by neodsúhlasila nič), **400** `too_many_tx_ids` (zoznam má viac ako 500 id, tvrdý strop; nie je to 409, je to chyba dopytu), **400** `tx_id_duplicate` (tá istá položka v zozname dvakrát — bez stráže by dostala `version + 2` z jednej operácie), **400** `invalid_status` (stav mimo troch prípustných), **400** `followup_too_long` / **400** `followup_control_chars` (pozri `pozor_pole_followup`), **404** `txn_not_found` (položka neexistuje **alebo je v koši** — text chyby to líši, lebo klient ju má obnoviť, nie vymazať), **403** `not_member` (rola nesmie zapisovať do knihy), **409** `statement_locked` (zámok výpisu k dátumu transakcie, D-43 — rozhoduje dátum transakcie, nie dátum operácie), **404** `book_not_found`, **422** `unknown_field` (neznámy kľúč v tele, WI 149), **422** `rejected` (id nie je UUID — modul na to nemá vlastný kód, pinované v `f18i_rez2_zle_uuid_422_rejected_pinned`).",
+  "pozor_400_nie_409": "Prázdny zoznam, prekročený strop, duplicitný id a zlý stav sú **400**, nie 409: nič nie je v konflikte so stavom knihy, dopyt sám o sebe nedáva zmysel. 409 na tejto ceste je len `statement_locked` — jediné odmietnutie, ktoré pramení zo stavu knihy.",
+  "pozor_unknown_field": "**Karta písala 400 pre neznámy kľúč; uzol vracia 422 `unknown_field`.** `ReconcileTxns` má `deny_unknown_fields` (rovnako ako `NewTxn`/`TxnUpdate`) a handler je na `CodedJson`, takže odmietnutie serde dostane JSON obálku s `code` — status ale volí axum 0.8 a ten je pri deserializačnom zlyhaní **422** (WI 149, D-64). Test `f18i_rez2_nezname_pole_422_unknown_field` viaže zmeraný status, nie želanie karty. **Druhá, vedome nedokonalá hrana:** chýbajúce pole (`status`) alebo pole zlého typy neodmieta uzol, ale axum — jeho telo je `text/plain` **bez kľúča `code`** (status 422). `CodedJson` ozvláštni len odmietnutia s textom `unknown field`. Meria `f18i_rez2_chybajuci_stav_422_text_plain_bez_kodu`; či sa z toho stane kódovaná odpoveď, rozhoduje riaditeľ (rovnaký nezodpovedaný vzor ako 422 `rejected` pri pretečení riadku splitu, OTÁZKA 716).",
+  "pozor_opravnenie": "Dvere strážime akciou **`txn_update`**, nie novou akciou `txn_reconcile` (rozhodnutie manažéra WI 60): odsúhlasenie je hromadná zmena **tých istých riadkov** ako jednorazová zmena transakcie a `role_allows` má `txn_update` aj `txn_reconcile` na tom istom riadku matice; ani jedna akcia nie je v `MANAGE_OP_TYPES`, takže odmietnutie je v oboch prípadoch 403 `not_member`. Nová akcia by teda nepriniesla žiadne nové pravidlo, len miesto, kde sa môže matica rozísť (D-37). Dôsledok, ktorý FE vidí: text odmietnutia menuje akciu `txn_update` (`rola reader nesmie txn_update`) — `code` je `not_member`. Meria `f18i_rez2_uctovnik_smie_citatel_nesmie` a uzamyká aj ten text.",
+  "pozor_expected_version": "**Otvorená otázka riaditeľovi (WI 60 rez 2):** obálka `fin.op` páruje `expected_version` v obálke **aj** v `data` a pri živom prenose kontroluje ich zhodu (422 `expected_version_conflict`, WI 162 rez 2), ale pre `txn_reconcile` **nikto neoveruje** očakávanú verziu položky — ide o hromadnú operáciu, kde by jedna verzia znamenala toľko očakávaní, koľko je položiek. Telo dverí preto `expected_version` **nenesie** a handler posiela `None` (D-74: pole, ktoré model nemá, sa nedokresľuje; vzor `submit_transfer`, WI 123 N2). Idempotita (rovnaký `op_id`) a zámok výpisu (D-43) sú jediné dve ochrany, ktoré táto cesta má. Ak má byť odsúhlasenie optimisticky viazané na verziu, je to rozhodnutie o **tvare operácie** (pole `expected_versions` mapované po položkách), nie o dverách — a zmena by bola breaking pre log, preto sa tu nerobí potichu.",
+  "request": {
+    "vysvetlenie": "Telo dverí. Je **mimo** namespace `contracts/finance/requests/`, lebo ten je peňažný: stráž `f18f_request_fixtures` (`crates/node/tests/finance_f18f_fields.rs`) si každý súbor v `contracts/finance/requests/` nárokuje ako fixtúru sumy a vyžaduje v nej kľúč `field`. Odsúhlasenie **nesie sumu** — mení len stav — a nemalo by v tom namespace čo robiť. (Nepeniažné rodiny majú vlastný podslorep, napr. `requests/fields/`, `requests/payees/`, `requests/categories/`.) Request sa viaže na živý handler tu: test `f18i_rez2_fixtura_reconcile_drzi_zivu_odpoved` dosadí skutočné `tx_id` za zástupné symboly a toto telo **reálne pošle**.",
+    "klice": [
+      "tx_ids",
+      "status"
+    ],
+    "typy": {
+      "tx_ids": "array<string uuid> — id transakcií tej istej knihy; nesmie byť prázdny, nesmie obsahovať duplikát, tvrdý strop je 500 položiek, každé id musí byť UUID v lowercase",
+      "status": "string — jeden z troch kódov odsúhlasenia: `reconciled` | `followup` | `unreconciled`"
+    },
+    "pravidla": [
+      "žiadny ďalší kľúč: `deny_unknown_fields` → 422 `unknown_field`",
+      "oba kľúče sú povinné; chýbajúce pole odmietne axum (422, `text/plain`, bez `code` — pozri `pozor_unknown_field`)",
+      "`expected_version` v tele **nie je** (pozri `pozor_expected_version`)"
+    ],
+    "priklad": {
+      "tx_ids": [
+        "<tx_id_1>",
+        "<tx_id_2>"
+      ],
+      "status": "reconciled"
+    }
+  },
+  "priklad": {
+    "op_id": "4846569b-da33-4444-9630-27e3a8ab39ff",
+    "seq": 7,
+    "record_hash": "<record_hash_hex64>"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "code": "invalid_cursor",
+  "error": "after_seq musí byť číslo (node_seq posledného riadku)"
+}

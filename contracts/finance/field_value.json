@@ -1,0 +1,19 @@
+{
+  "zdroj_rozhodnutia": "F18f (MYHSN-81), D-69",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/field-values?entity_id=… — hodnoty jednej entity. Jeden dotaz miesto N, aby detail účtu/transakcie nebol N+1.",
+  "endpoint": "GET /m/finance/books/{book_id}/field-values?entity_id=&limit=&after_field_id=",
+  "klice": ["entity_id", "items", "count"],
+  "klice_položky": ["field_id", "name", "kind", "entity", "value", "version"],
+  "typy": {
+    "value": "podľa typu poľa: reťazec (text/integer/decimal/date/time/choice), boolean (bool), pole reťazcov (multichoice, zoradené)"
+  },
+  "pozor": "Hodnota sa vracia v TOM istom type, v akom ju klient poslal — boolean je boolean, nie \"1\"; multichoice je zoradené pole. Chýbajúca hodnota nie je null v zozname, ona v zozname jednoducho nie je.",
+  "priklad_položky": {
+    "field_id": "6f0e8400-e29b-41d4-a716-446655440001",
+    "name": "Fakturačná suma",
+    "kind": "decimal",
+    "entity": "account",
+    "value": "123456.78",
+    "version": 2
+  }
+}

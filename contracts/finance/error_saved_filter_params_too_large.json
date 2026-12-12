@@ -1,0 +1,5 @@
+{
+  "code": "saved_filter_params_too_large",
+  "error": "params_json je najviac 4096 bajtov — filter je prilis siroky",
+  "limit_bytes": 4096
+}

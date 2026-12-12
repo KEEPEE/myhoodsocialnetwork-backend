@@ -1,0 +1,308 @@
+{
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "detected_format": "mmb",
+  "limit_bytes": 33554432,
+  "preview": {
+    "account_heads": [
+      {
+        "account_status": "open",
+        "account_type": "checking",
+        "in_trash": false,
+        "initialbal_minor": 10000,
+        "source_id": 1
+      }
+    ],
+    "batch": "<batch_id>",
+    "category_model": "parentid",
+    "category_tree": [
+      {
+        "depth": 0,
+        "in_trash": false,
+        "parent_id": -1,
+        "parent_table": null,
+        "source_id": 1,
+        "source_table": "CATEGORY_V1"
+      }
+    ],
+    "counts": [
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "INFOTABLE_V1",
+        "total": 1,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 1,
+        "source_table": "ACCOUNTLIST_V1",
+        "total": 1,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 1,
+        "source_table": "CURRENCYFORMATS_V1",
+        "total": 1,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "CURRENCYHISTORY_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 2,
+        "source_table": "CHECKINGACCOUNT_V1",
+        "total": 2,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "SPLITTRANSACTIONS_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 1,
+        "source_table": "PAYEE_V1",
+        "total": 1,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 1,
+        "source_table": "CATEGORY_V1",
+        "total": 1,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "SUBCATEGORY_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "TAG_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "TAGLINK_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "BILLSDEPOSITS_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "BUDGETSPLITTRANSACTIONS_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "BUDGETYEAR_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "BUDGETTABLE_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "ASSETS_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "STOCK_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "STOCKHISTORY_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "SHAREINFO_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "TRANSLINK_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "CUSTOMFIELD_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "CUSTOMFIELDDATA_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "ATTACHMENT_V1",
+        "total": 0,
+        "trash": 0
+      },
+      {
+        "errors": 0,
+        "mapped": 0,
+        "source_table": "REPORT_V1",
+        "total": 0,
+        "trash": 0
+      }
+    ],
+    "db_version": 19,
+    "errors": [],
+    "import_map_rows": 6,
+    "map_records": [
+      {
+        "proposed_target_id": 1,
+        "source_id": 1,
+        "source_table": "ACCOUNTLIST_V1",
+        "target_table": "fin_account"
+      },
+      {
+        "proposed_target_id": 1,
+        "source_id": 1,
+        "source_table": "CURRENCYFORMATS_V1",
+        "target_table": "fin_currency"
+      },
+      {
+        "proposed_target_id": 1,
+        "source_id": 1,
+        "source_table": "CHECKINGACCOUNT_V1",
+        "target_table": "fin_transaction"
+      },
+      {
+        "proposed_target_id": 2,
+        "source_id": 2,
+        "source_table": "CHECKINGACCOUNT_V1",
+        "target_table": "fin_transaction"
+      },
+      {
+        "proposed_target_id": 1,
+        "source_id": 1,
+        "source_table": "PAYEE_V1",
+        "target_table": "fin_payee"
+      },
+      {
+        "proposed_target_id": 1,
+        "source_id": 1,
+        "source_table": "CATEGORY_V1",
+        "target_table": "fin_category"
+      }
+    ],
+    "never_executed_counts": [],
+    "payee_hierarchy": "absent",
+    "payee_tree": [
+      {
+        "depth": 0,
+        "parent_id": -1,
+        "source_id": 1
+      }
+    ],
+    "roundings": [],
+    "schedule_repeats_named": [],
+    "skipped_row_counts": [],
+    "skipped_tables": [
+      "SETTING_V1",
+      "USAGE_V1"
+    ],
+    "source_fingerprint": "<source_fingerprint>",
+    "splits_preview": [],
+    "transfer_legs": [
+      {
+        "from_decimals": 2,
+        "from_minor": 150000,
+        "in_trash": false,
+        "source_id": 1,
+        "source_table": "CHECKINGACCOUNT_V1",
+        "to_account_id": -1,
+        "to_decimals": null,
+        "to_minor": null
+      },
+      {
+        "from_decimals": 2,
+        "from_minor": -1250,
+        "in_trash": false,
+        "source_id": 2,
+        "source_table": "CHECKINGACCOUNT_V1",
+        "to_account_id": -1,
+        "to_decimals": null,
+        "to_minor": null
+      }
+    ],
+    "transfers_preview": [],
+    "warnings": [
+      "infotable_no_username: názov knihy nezistený z INFOTABLE_V1",
+      "table_missing: CURRENCYHISTORY_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "transfer_leg_incomplete: CHECKINGACCOUNT_V1 id=1 TOACCOUNTID=-1 / TOTRANSAMOUNT=prítomná — jedna noha prevodu chýba; hlásené menovito, nie ticho preskočené (karta WI 248 d; -1 = nevyplnené, doc 1019 §3.2)",
+      "transfer_leg_incomplete: CHECKINGACCOUNT_V1 id=2 TOACCOUNTID=-1 / TOTRANSAMOUNT=prítomná — jedna noha prevodu chýba; hlásené menovito, nie ticho preskočené (karta WI 248 d; -1 = nevyplnené, doc 1019 §3.2)",
+      "transfer_legs_present: CHECKINGACCOUNT_V1 rows_with_toaccountid=0 rows_with_totransamount=2 — zdroj obsahuje nohy prevodu (doc 1019 §3.2; karta WI 248 a: hlásené menovito s počtom, nie ticho preskočené)",
+      "table_missing: SPLITTRANSACTIONS_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "payee_hierarchy_absent: PAYEE_V1 neobsahuje stĺpec PARENTID — staršie MMEX bez stromu príjemcov (karta WI 243: MMEX 1.9.0+ má PARENTID s koreňom -1); 1 príjemcov mapujem PLOCHO ako korene (WI 223), chýbanie stĺpca je HLÁSENÉ menovito, NIE tichá domnienka",
+      "table_missing: SUBCATEGORY_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: TAG_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: TAGLINK_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: BILLSDEPOSITS_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: BUDGETSPLITTRANSACTIONS_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: BUDGETYEAR_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: BUDGETTABLE_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: ASSETS_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: STOCK_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: STOCKHISTORY_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: SHAREINFO_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: TRANSLINK_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: CUSTOMFIELD_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: CUSTOMFIELDDATA_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: ATTACHMENT_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "table_missing: REPORT_V1 v zdroji neexistuje (staršia verzia? doc 1019 §2) — mapujem 0 riadkov",
+      "infotable_selected_keys_only: INFOTABLE_V1 — 1 kľúčov, na fin_book_setting mapujeme LEN vybrané 0 (BASECURRENCYID, USERNAME, FINANCIALYEARSTARTDAY, FINANCIALYEARSTARTMONTH, DATEFORMAT); 1 kľúčov sa neimportuje — ich hodnoty sa do reportu nedostávajú (doc 1019 §3.8/§4: len vybrané kľúče)"
+    ]
+  },
+  "size_bytes": 28672
+}

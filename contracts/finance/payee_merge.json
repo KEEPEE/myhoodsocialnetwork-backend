@@ -1,0 +1,14 @@
+{
+  "klice": [
+    "op_id",
+    "record_hash",
+    "seq"
+  ],
+  "meta": "WI 339: ack POST /m/finance/books/{b}/payees/{p}/merge — {p} je ZDROJ, cieľ nesie telo `into`. Ack je zhodný s ostatnými zápismi (op_id, seq, record_hash).",
+  "status": 200,
+  "typy": {
+    "op_id": "string",
+    "record_hash": "string",
+    "seq": "number"
+  }
+}

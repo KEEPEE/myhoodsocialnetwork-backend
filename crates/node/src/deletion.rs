@@ -7,29 +7,41 @@
 //! robí úložňa ([`crate::store::Store::insert_record_erasing`]) a čítací
 //! pohľad ([`crate::store::Store::visible_range`]).
 //!
-//! ## Tri operácie, tri rôzne účinky (D-30)
+//! ## Tri operácie, tri rôzne účinky (D-30, F14c §6)
 //!
 //! | kind | kto smie | čo to urobí |
 //! |---|---|---|
-//! | `Tombstone(cieľ)` | **len autor** cieľa | cieľ zmizne z pohľadu na kanál; v logu ostáva dôkaz, že niečo bolo |
+//! | `Tombstone(cieľ)` | **autor** cieľa, alebo niekto s **delete schopnosťou** v kanáli a **prísne vyššou hodnosťou** (F14c §6) | cieľ zmizne z pohľadu na kanál; v logu ostáva dôkaz, že niečo bolo |
 //! | `Hide(cieľ, dôvod)` | **ktokoľvek pre seba** | skryté len pre účet autora záznamu; ostatní vidia cieľ ďalej |
-//! | `Erase(cieľ, dôvod)` | **len autor** cieľa | obsah cieľa sa **fyzicky** nahradí (bajty sú preč), dôvod a meta ostávajú |
+//! | `Erase(cieľ, dôvod)` | **autor** cieľa, alebo niekto s **delete schopnosťou** v kanáli a **prísne vyššou hodnosťou** (F14c §6) | obsah cieľa sa **fyzicky** nahradí (bajty sú preč), dôvod a meta ostávajú |
 //!
 //! Autoritu má **podpis v obálke** overený voči aktívnemu device kľúču
 //! (D-26, B4 brána v [`crate::ws`]) — nie transportná relácia. Pravidlo
 //! „len autor“ teda kontrolujeme tak, že autor mazacieho záznamu sa musí
-//! rovnať autorovi cieľového záznamu.
+//! rovnať autorovi cieľového záznamu — a od F14c má druhú cestu:
+//! `moderation_gate` nižšie, ktorá povie áno aj niekomu inému, ak spĺňa
+//! obe podmienky rozhodnutia §6.
 //!
-//! ## Obmedzenie MVP: erase nemá moderátora ani operátora
+//! ## Moderátor a spravca: pravidlo F14c §6 (MYHSN-58, MYHSN-40)
 //!
-//! Pôvodné znenie D-30 rozdeľuje tombstone (autor), hide (moderátor) a erase
-//! (operátor, podpis uzla). **Koncept admina/operátora uzla v MVP nie je**
-//! (ani účty nemajú role — B4 ich nedefinoval), preto tu erase podpisuje
-//! **autor** a uzol k tomu nepridáva vlastný podpis. Dôsledok: erase
-//! momentálne nespĺňa GDPR „záväzný príkaz operátora“ v plnom zmysle — je to
-//! erase na žiadosť autora (`EraseReason::AuthorRequest`). Keď príde koncept
-//! rolí, stačí v [`evaluate`] povoliť erase aj kľúču s rolou a doplniť
-//! podpis uzla; formát záznamu sa meniť nemusí.
+//! Pôvodné znenie D-30 rozdeľovalo tombstone (autor), hide (moderátor) a
+//! erase (operátor, podpis uzla). Koncept rolí prišiel až F14a/F14c a
+//! rozhodnutie **F14c §6** ho napojilo na mazanie takto: cudzí príspevok
+//! smie mazať len ten, kto má (a) **delete schopnosť** v danom kanáli a
+//! (b) **prísne vyššiu hodnosť** ako autor príspevku. Schopnosť má server
+//! admin a moderator s bitom `DELETE_POSTS` (tí v KAŽDOM kanáli), owner a
+//! channel admin (poslední dvaja len v group). Rebríček hodností
+//! ([`crate::store::ChannelAuthority::rank`]): server admin **5**,
+//! moderator s `DELETE_POSTS` **4**, owner **3**, channel admin **2**,
+//! member **1**, iný **0**.
+//!
+//! Rozdiel oproti podpisu autora: uzol pri moderátorskom mazaní **nevyžaduje
+//! podpis autora cieľa** — mazací záznam podpisuje jeho odosielateľ sám a
+//! namiesto porovnania autorov rozhoduje `moderation_gate`, ktorý číta
+//! to isté čo REST aj WS gating ([`crate::store::Store::channel_authority`]).
+//! Podpis uzla sa k erase nepridáva: vymenený rad po erase nesie NIL podpis
+//! ([`myhsn_core::record::Envelope::erased`]), ktorý je vyhradený uzlu —
+//! klient ho nesmie posielať ([`DeletionError::AnonymousErase`]).
 //!
 //! ## Prečo cieľ musí byť v tom istom kanáli
 //!
@@ -108,12 +120,14 @@ impl DeletionError {
                 "cieľ je v inom kanáli — mazanie pošli do kanála, v ktorom cieľ je".into()
             }
             DeletionError::NotAuthor => {
-                "mazať môže len autor príspevku (tombstone a erase)".into()
+                "cudzi prispevok maze len autor, moderator s bitom Mazať cudzie \
+                 prispevky (DELETE_POSTS) alebo spravca kanala/servera"
+                    .into()
             }
             DeletionError::AlreadyErased => "obsah už bol vymazaný".into(),
-            DeletionError::RankTooLow { actor, target } => format!(
-                "cudzí príspevok maze len ten s vyssou hodnostou ({actor} <= {target})"
-            ),
+            DeletionError::RankTooLow { actor, target } => {
+                format!("cudzi prispevok maze len ten s vyssou hodnostou ({actor} <= {target})")
+            }
             DeletionError::TargetIsDeletion => "cieľ je samotný mazací záznam".into(),
             DeletionError::TargetKindMismatch { .. } => {
                 "cieľ má iný druh, ako záznam tvrdí".into()
@@ -280,11 +294,11 @@ pub fn evaluate(store: &Store, env: &myhsn_core::record::Envelope) -> Result<Eff
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::Store;
     use myhsn_core::channel::ChannelKind;
     use myhsn_core::identity::{public_from_seed, DevicePublicKey};
     use myhsn_core::record::{Envelope, NodeStamp, Payload};
     use myhsn_core::seq::SeqPos;
-    use crate::store::Store;
 
     /// Kľúč autora a kľúč cudzinca (dva rôzne ed25519 kľúče).
     const AUTHOR_SEED: [u8; 32] = [3u8; 32];
@@ -511,5 +525,229 @@ mod tests {
         let other = client_deletion(&AUTHOR_SEED, ch, &Payload::Post { text: "iný".into(), media_ref: None });
         assert_eq!(evaluate(&store, &other), Ok(Effect::None));
         let _ = post;
+    }
+
+    // --- F14c (MYHSN-58, MYHSN-40): mazanie cudzieho príspevku ------------
+    //
+    // Pravidlo (rozhodnutie F14c §6): cudzí príspevok smie mazať len ten,
+    // kto má (a) delete schopnosť v danom kanáli a (b) prísne vyššiu
+    // hodnosť ako autor. Hodnosti: server admin 5, moderator s
+    // DELETE_POSTS 4, owner 3, channel admin 2, member 1, iný 0.
+
+    /// Kľúč ownera, channel admina a membera skupinového kanála.
+    const OWNER_SEED: [u8; 32] = [11u8; 32];
+    const CADMIN_SEED: [u8; 32] = [12u8; 32];
+    const MEMBER_SEED: [u8; 32] = [13u8; 32];
+
+    /// Udelí účtu **serverovú** rolu (1 = moderator, 2 = admin) s bitmaskou
+    /// práv — `apply_role_change` je jediná cesta ku zmene role (O8) a
+    /// grant zároveň schvaľuje účet (`status = 0`).
+    fn grant_server_role(store: &mut Store, username: &str, role: u8, perms: u32) {
+        let acc = store.account_by_username(username).unwrap().unwrap();
+        store
+            .apply_role_change(&acc.id, role, perms, false, None)
+            .unwrap();
+    }
+
+    /// Skupinový kanál s ownerom, channel adminom a memberom — každý má
+    /// vlastný atestovaný device kľúč. Owner nie je riadok členstva
+    /// (rozhodnutie F14c §1), channel admin je member povýšený na rol 1.
+    /// Audity z tvorby zaberú seq 1 – 4 (create, 2× pridanie, výšenie),
+    /// príspevky testy píšu od seq 5.
+    fn store_with_group() -> (Store, ChannelId) {
+        let mut store = Store::open_in_memory().unwrap();
+        let mut ids = Vec::new();
+        for (name, seed) in [
+            ("owner", OWNER_SEED),
+            ("spravca", CADMIN_SEED),
+            ("clen", MEMBER_SEED),
+        ] {
+            let acc = store.create_account(name, "x", 1).unwrap();
+            store
+                .attest_device_key(&acc.id, &DevicePublicKey::from_seed(&seed), "zariadenie", 1)
+                .unwrap();
+            ids.push(acc.id);
+        }
+        let (owner, cadmin, member) = (ids[0], ids[1], ids[2]);
+        let by = (owner, public_from_seed(&OWNER_SEED));
+        let (ch, _) = store
+            .create_group_channel("partia", ChannelKind::Wall, &owner, "owner", by)
+            .unwrap();
+        store.channel_add_member(&ch.id, &cadmin, by).unwrap();
+        store.channel_add_member(&ch.id, &member, by).unwrap();
+        store.channel_set_role(&ch.id, &cadmin, 1, by).unwrap();
+        (store, ch.id)
+    }
+
+    /// **Kritérium (a) + (b):** moderator s bitom `DELETE_POSTS` (hodnosť 4)
+    /// zmaže cudzí príspevok bežného autora (hodnosť 0) — tombstone aj
+    /// erase. V legacy kanáli (bez ownera) mu v tom nič nebráni, schopnosť
+    /// platí v KAŽDOM kanáli (rozhodnutie §6).
+    #[test]
+    fn moderator_with_delete_posts_bit_may_tombstone_and_erase_foreign_post() {
+        let (mut store, ch) = store_with_channel();
+        grant_server_role(&mut store, "cudzinec", 1, myhsn_core::roles::DELETE_POSTS);
+
+        let post = stamped(&mut store, ch, 1, &AUTHOR_SEED, "cudzi prispevok");
+        let ts = client_deletion(
+            &STRANGER_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: post.hash().0,
+            },
+        );
+        assert_eq!(evaluate(&store, &ts), Ok(Effect::Tombstone));
+
+        // erase cudzieho príspevku je rovnaká brána — iný cieľ, aby
+        // tombstone vyššie nezasahoval do druhého tvrdenia
+        let other = stamped(&mut store, ch, 2, &AUTHOR_SEED, "druhy cudzi prispevok");
+        let e = client_deletion(
+            &STRANGER_SEED,
+            ch,
+            &Payload::Erase {
+                target: other.hash().0,
+                reason: EraseReason::Moderation,
+                target_kind: RecordKind::Post,
+            },
+        );
+        assert_eq!(
+            evaluate(&store, &e),
+            Ok(Effect::Erase {
+                target: other.hash(),
+                reason: EraseReason::Moderation
+            })
+        );
+    }
+
+    /// **Kritérium (a):** moderator bez bitu `DELETE_POSTS` (perms 0 alebo
+    /// len `INVITE_USERS`) nemá delete schopnosť → `NotAuthor`. Brána
+    /// neohladuje rolu ako takú, len bit — to je rozdiel oproti
+    /// „moderator = všemocný“.
+    #[test]
+    fn moderator_without_delete_posts_bit_cannot_touch_foreign_post() {
+        for perms in [0u32, myhsn_core::roles::INVITE_USERS] {
+            let (mut store, ch) = store_with_channel();
+            grant_server_role(&mut store, "cudzinec", 1, perms);
+            let post = stamped(&mut store, ch, 1, &AUTHOR_SEED, "cudzi prispevok");
+            let ts = client_deletion(
+                &STRANGER_SEED,
+                ch,
+                &Payload::Tombstone {
+                    target: post.hash().0,
+                },
+            );
+            assert_eq!(
+                evaluate(&store, &ts),
+                Err(DeletionError::NotAuthor),
+                "perms {perms} neda delete schopnost"
+            );
+        }
+    }
+
+    /// **Kritérium (a):** server admin (role 2) má delete schopnosť v
+    /// každom kanáli **bez ohľadu na bitmasku** — jeho perms sa v úložni
+    /// kanonicky držia na 0 a prísne vyššia hodnosť (5) platí vždy.
+    #[test]
+    fn server_admin_may_delete_foreign_post_without_any_perm_bit() {
+        let (mut store, ch) = store_with_channel();
+        grant_server_role(&mut store, "cudzinec", 2, 0);
+        let post = stamped(&mut store, ch, 1, &AUTHOR_SEED, "cudzi prispevok");
+        let ts = client_deletion(
+            &STRANGER_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: post.hash().0,
+            },
+        );
+        assert_eq!(evaluate(&store, &ts), Ok(Effect::Tombstone));
+    }
+
+    /// **Kritérium (b):** moderator s `DELETE_POSTS` (4) nemezaj príspevok
+    /// server admina (5) — schopnosť áno, prísne vyššia hodnosť nie →
+    /// `RankTooLow { actor: 4, target: 5 }`.
+    #[test]
+    fn moderator_cannot_delete_admins_post() {
+        let (mut store, ch) = store_with_channel();
+        grant_server_role(&mut store, "autor", 2, 0);
+        grant_server_role(&mut store, "cudzinec", 1, myhsn_core::roles::DELETE_POSTS);
+        let post = stamped(&mut store, ch, 1, &AUTHOR_SEED, "adminov prispevok");
+        let ts = client_deletion(
+            &STRANGER_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: post.hash().0,
+            },
+        );
+        assert_eq!(
+            evaluate(&store, &ts),
+            Err(DeletionError::RankTooLow {
+                actor: 4,
+                target: 5
+            })
+        );
+    }
+
+    /// **Group kanál, kritérium (a) + (b):** channel admin (hodnosť 2) zmaže
+    /// príspevok membera (1) a na ownera (3) mu nestačí hodnosť →
+    /// `RankTooLow { actor: 2, target: 3 }` (rozhodnutie §6: channel admin
+    /// nemezaj príspevok ownera).
+    #[test]
+    fn channel_admin_deletes_member_post_but_not_owners() {
+        let (mut store, ch) = store_with_group();
+        let member_post = stamped(&mut store, ch, 5, &MEMBER_SEED, "clensky prispevok");
+        let ts = client_deletion(
+            &CADMIN_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: member_post.hash().0,
+            },
+        );
+        assert_eq!(evaluate(&store, &ts), Ok(Effect::Tombstone));
+
+        let owner_post = stamped(&mut store, ch, 6, &OWNER_SEED, "ownerov prispevok");
+        let against_owner = client_deletion(
+            &CADMIN_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: owner_post.hash().0,
+            },
+        );
+        assert_eq!(
+            evaluate(&store, &against_owner),
+            Err(DeletionError::RankTooLow {
+                actor: 2,
+                target: 3
+            })
+        );
+    }
+
+    /// **Group kanál, kritérium (a):** member (role 0) nemá delete
+    /// schopnosť ani v group kanáli — cudzí príspevok (ownerov) odmietneme
+    /// ako `NotAuthor`, nie ako `RankTooLow` (o schopnosti rozhoduje
+    /// `can_delete`, nie rebríček).
+    #[test]
+    fn plain_member_cannot_delete_foreign_post_in_group_channel() {
+        let (mut store, ch) = store_with_group();
+        let owner_post = stamped(&mut store, ch, 5, &OWNER_SEED, "ownerov prispevok");
+        let ts = client_deletion(
+            &MEMBER_SEED,
+            ch,
+            &Payload::Tombstone {
+                target: owner_post.hash().0,
+            },
+        );
+        assert_eq!(evaluate(&store, &ts), Err(DeletionError::NotAuthor));
+
+        // Hide je osobná voľba — member skryje ownerov príspevok **sebe**
+        // bez akejkoľvek role (D-30)
+        let h = client_deletion(
+            &MEMBER_SEED,
+            ch,
+            &Payload::Hide {
+                target: owner_post.hash().0,
+                reason: "nechcem to".into(),
+            },
+        );
+        assert_eq!(evaluate(&store, &h), Ok(Effect::Hide));
     }
 }

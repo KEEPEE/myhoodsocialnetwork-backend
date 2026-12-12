@@ -1,0 +1,4 @@
+{
+  "code": "import_conflict_with_existing_data",
+  "error": "záznam, ktorý importuješ, už v knihe existuje — celá transakcia bola vrátená (žiadne polozapísané dáta)"
+}

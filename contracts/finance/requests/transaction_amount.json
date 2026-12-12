@@ -1,0 +1,104 @@
+{
+  "op": "txn_create",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/transactions",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-75 (WI 54 #676), mechanizmus D-74 (#669)",
+  "vysvetlenie": "Kanonický tvar = presne currency_scale desatinných miest. '1000' je tichá stonásobná chyba z FE !41, preto musí byť hlasná 400 amount_format.",
+  "valid": [
+    {
+      "request": {
+        "amount": "10.00"
+      },
+      "stored_minor": "1000"
+    },
+    {
+      "request": {
+        "amount": "-2.50"
+      },
+      "stored_minor": "-250"
+    },
+    {
+      "request": {
+        "amount": "1000.00"
+      },
+      "stored_minor": "100000"
+    },
+    {
+      "request": {
+        "amount": "0.05"
+      },
+      "stored_minor": "5"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "amount": "1000"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "amount": "10"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "amount": "10.5"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "amount": "10.005"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    }
+  ],
+  "shape_invalid_poznamka": "Tvar: toto nie je desatinné číslo vôbec — odmieta ho `validate_shape` (`is_canonical_decimal`) ako 422 `rejected`. Je to samostatná vrstva od `amount_format`: 400 amount_format znamená „suma je, ale sedí zle ku škále“.",
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "12."
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "amount": "1e3"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "amount": "1,00"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "amount": ".50"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "amount": "010.00"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    }
+  ]
+}

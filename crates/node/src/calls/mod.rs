@@ -85,7 +85,11 @@ impl CallsMode {
 }
 
 /// TOML sekcia `[calls]` — **voliteľná**; absencia = `mode = "off"`.
+///
+/// WI-84 nález 2: `deny_unknown_fields` — preklep kľúča **vnútri** sekcie
+/// (`api_keyy`) je tvrdá chyba, nie tiché ignorovanie.
 #[derive(Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CallsConfig {
     #[serde(default)]
     pub mode: CallsMode,

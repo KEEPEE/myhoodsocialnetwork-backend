@@ -1,0 +1,4 @@
+{
+  "code": "unknown_query_param",
+  "error": "parameter `after_date` sa nepoužíva (rozhodnutie D-64) — použite `after_name`"
+}

@@ -1,0 +1,34 @@
+{
+  "zdroj_rozhodnutia": "WI 90 (F18 cross-book prevod), D-69 (BE fixture = zdroj pravdy, FE si ju vendoruje), WI 123 N4 z review BE !64",
+  "vysvetlenie": "Odpoveď POST /m/finance/books/{book_id}/transfers — uzol potvrdí prevod medzi dvoma knihami. Kľúče aj typy sú ZMERANÉ zo živého handlera (test `wi123_fixtura_transfer_drzi_zivu_odpoved` v crates/node/tests/finance_wi90_transfer.rs), nie prepísané z opisu karty.",
+  "endpoint": "POST /m/finance/books/{book_id}/transfers",
+  "status": 201,
+  "klice": [
+    "op_id",
+    "seq",
+    "to_seq",
+    "record_hash",
+    "tx_id_from",
+    "tx_id_to"
+  ],
+  "typy": {
+    "op_id": "string uuid — id operácie; uzol ju appendol do oboch ledger kanálov",
+    "seq": "integer — poradie záznamu v kanáli ZDROJOVEJ knihy (pečiatka uzla, D-25, nie od klienta)",
+    "to_seq": "integer — poradie záznamu v kanáli CIEĽOVEJ knihy; dôkaz druhého appendu",
+    "record_hash": "string hex 64 znakov — hash zdrojového záznamu",
+    "tx_id_from": "string uuid — id nohy v zdrojovej knihe; generuje ho uzol, klient ho neposiela",
+    "tx_id_to": "string uuid — id nohy v cieľovej knihe; generuje ho uzol"
+  },
+  "pozor_peňažné": "Odpoveď neobsahuje sumu ani žiadne `_minor` — je to potvrdenie, nie peňažný náhľad. Sumy nôh sa čítajú z GET /m/finance/books/{book_id}/transactions, kde `amount_minor` je reťazec v najmenších jednotkách (D-68/D-75). Obe nohy majú **oporné znamienko**: pri kladnej sume je zdrojová noha záporná a cieľová kladná, pri zápornej sa prehodia (D-35: peniaze sa nikdy nezapočítavajú dvakrát).",
+  "pozor_dva_appendy": "Pri **rôznych** knihách je tá istá operácia appendnutá v ledger kanáli zdrojovej AJ cieľovej knihy, aby ju rebuild ktorejkoľvek z nich našiel; `to_seq` preto nie je duplikát `seq` — kanály majú rôznu históriu (príklad: 3 vs 4) — a chýbajúca cieľová noha sa dá zistiť práve z toho, že rebuild cieľovej knihy ju stratí. **WI 441 (rez 1):** pri prevode v rámci **tej istej** knihy sú kanály totožné a appenduje sa **jeden** záznam — druhý by tú istú operáciu napísal do toho istého logu dvakrát a kanál by klamal o počte operácií. `to_seq` je vtedy **rovnaké** ako `seq` (poradie tej istej položky v tom istom kanáli) a je to pravdivé tvrdenie, že cieľová noha v ňom stojí; kľúčová sada ack `{op_id, seq, record_hash, to_seq, tx_id_from, tx_id_to}` sa tým nemení a `to_seq` zostáva číslo. Meria to `kanal_knihy_nesmie_obsahovat_tu_istu_operaciu_dvakrat`.",
+  "pozor_odmietnutia": "Kódy odmietnutia, ktoré táto cesta reálne vracia: 404 `book_not_found` / `account_not_found`, 403 `not_member`, 409 `statement_locked`, 409 `txn_exists` (od WI 441 aj vtedy, keď si `tx_id_from` a `tx_id_to` sadnú do tej istej knihy na totožné id — druhá noha by sa ticho zahodila, a to brána povie hlasne pod tým istým kódom, nie novým) 422 `rate_unavailable` (rôzne meny účtov a **operácia nenesie kurz** — pozri `pozor_fx`), 400 `amount_format` a 400 `currency_scale` (tvar sumy vs. škála a rozsah i64, D-75/D-35), 422 `rejected` (nie je to desatinné číslo vôbec) a 422 `unknown_field` (neznámy kľúč v tele — od WI 162 so strojovým kódom, pozri nižšie). **WI 441 (rez 1):** táto cesta už `same_book` **nevracia**. Prevod medzi dvoma účtami tej istej knihy je platná operácia — jedna logová operácia, dve nohy s **rôznymi** `tx_id`. Kód `same_book` **zostáva** v tabuľke `REJECT_CODES` aj v jej poradí (D-126: abeceda je semantika a iné cesty ho môžu používať ďalej), ale na tejto ceste sa už neprodukuje; minulosť (WI 150) uvádza, prečo mal **422, nie 409**. Meria to test `wi441_straz_same_book_zrusena_prevod_do_tej_istej_knihy_prejde`, ktorý viaže **nové** správanie priamo na túto fixtúru, takže sa uzol a kontrakt nemôžu rozísť opačným smerom — návrat stráže by test rozbil. **WI 162 (karta, bod 4):** `NewTransfer` má `deny_unknown_fields` od WI 90, ale kým bol handler na `Json`, neznámy kľúč odmietol axum a nie uzol — **422 `text/plain` bez kľúča `code`** (zmerané: telo `Failed to deserialize the JSON body into the target type: amounte: unknown field ...`). Pre klienta to bol kód, ktorý neexistuje. Handler je preto na `CodedJson` (rovnaké obalenie ako WI 149 na `txn_create`/`txn_update`): status 422 aj text správy zostávajú, pribudne JSON obálka s kľúčmi `error` a `code` s hodnotou `unknown_field`. Meria to `wi162_prevod_neznamy_kluc_422_s_kodom_unknown_field` a request fixtúra `contracts/finance/requests/transfer_unknown_key.json`.",
+  "pozor_fx": "**WI 90 F18 FX (rez 1):** telo prevodu má navyše `fx_rate` a `fx_pair` (oboje voliteľné, takže staré telá fungujú bez zmeny). `fx_rate` je **kanonický desatinný text** (D-68: nikdy JSON číslo) a **súčasť operácie** — uzol si kurz neprečíta z `fin_rate_history` a neodvodzuje ho z predvolenia (D-35/D-64); to, čo tvrdí klient, je to, čo sa zapíše. `fx_pair` je `ZDROJ/CIEĽ` (napr. `EUR/CZK`) a dáva kurzu smer: bez neho je číslo len polovica vety a prehodený smer by bol tichá stonásobná chyba. Pravidlá: rovnaká mena oboch účtov → `fx_*` nesmie byť (422 `fx_rate_unneeded`); rôzne meny bez `fx_rate` → 422 `rate_unavailable` (kód zotrval); rôzne meny s kurzom ale bez/so zlým párom → 422 `fx_pair_mismatch`; kurz nulový, záporný alebo nekanonický → 400 `fx_rate_invalid`; prepočet mimo i64 → 400 `currency_scale` (existujúci kód). Cieľová noha sa počíta **jediným** zaokrúhlením `round_half_away_from_zero` (poloha od nuly, D-35) v doméne `finance::convert`, mierka oboch strán je `currency_scale` účtu — nikdy tichá predvoľba 2. Meria to `crates/node/tests/finance_wi90_transfer.rs` (`wi90_fx_*`), vrátane `wi90_fx_polovica_sa_zaokrhli_od_nuly_a_nie_dole`, ktoré by pri orezávaní dalo 12 a tvárilo by sa, že prešlo.",
+  "priklad": {
+    "op_id": "4846569b-da33-4444-9630-27e3a8ab39ff",
+    "seq": 3,
+    "to_seq": 4,
+    "record_hash": "<record_hash_hex64>",
+    "tx_id_from": "72d7054e-22e4-4144-b670-b4e60ece9a73",
+    "tx_id_to": "c271fe8b-58eb-4826-b867-29bef5c55c3c"
+  }
+}

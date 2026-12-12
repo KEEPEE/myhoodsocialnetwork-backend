@@ -1,0 +1,63 @@
+{
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "detected_bank": null,
+  "detected_format": "csv",
+  "limit_bytes": 33554432,
+  "period_overlap": {
+    "existing_in_range": 0,
+    "from": "2026-07-01",
+    "relaxed_matches": [],
+    "to": "2026-07-02"
+  },
+  "preview": {
+    "columns": [
+      "Dátum",
+      "Popis",
+      "Suma",
+      "Kategória"
+    ],
+    "currency_scale": 2,
+    "delimiter": ";",
+    "errors": [],
+    "expense_total_i64": -1250,
+    "expense_total_minor": "-1250",
+    "header_rows": 2,
+    "income_total_i64": 150000,
+    "income_total_minor": "150000",
+    "rows": [
+      {
+        "amount_i64": -1250,
+        "category_path": [
+          "Jedlo"
+        ],
+        "day": 1,
+        "month": 7,
+        "notes": "",
+        "number": "",
+        "payee": "Pekáreň",
+        "row_no": 4,
+        "tags": "",
+        "year": 2026
+      },
+      {
+        "amount_i64": 150000,
+        "category_path": [
+          "Príjem"
+        ],
+        "day": 2,
+        "month": 7,
+        "notes": "",
+        "number": "",
+        "payee": "Výplata",
+        "row_no": 5,
+        "tags": "",
+        "year": 2026
+      }
+    ],
+    "total_rows": 2,
+    "warnings": []
+  },
+  "rule_matches": [],
+  "size_bytes": 128
+}

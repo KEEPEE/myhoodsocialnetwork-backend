@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_currency",
+  "error": "payment_link_currency: currency musí byť 3 veľké písmená (ISO 4217 alebo vlastná)"
+}

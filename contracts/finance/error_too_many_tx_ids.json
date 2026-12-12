@@ -1,0 +1,4 @@
+{
+  "code": "too_many_tx_ids",
+  "error": "too_many_tx_ids: zoznam má <n> transakcií, tvrdý strop je <strop>"
+}

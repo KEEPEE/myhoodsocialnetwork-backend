@@ -1,0 +1,22 @@
+{
+  "count": 1,
+  "group_by": "month",
+  "groups": [
+    {
+      "currency": "EUR",
+      "currency_scale": 2,
+      "key": "2026-01",
+      "sum_amount_minor": "1000",
+      "tx_count": 1
+    }
+  ],
+  "limit": 200,
+  "metrics": [
+    "sum_amount_minor",
+    "tx_count"
+  ],
+  "order_by": [
+    "key"
+  ],
+  "truncated": false
+}

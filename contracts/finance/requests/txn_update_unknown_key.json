@@ -1,0 +1,107 @@
+{
+  "op": "txn_update",
+  "method": "PUT",
+  "path": "/m/finance/books/{book_id}/transactions/{tx_id}",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "WI 149; WI 162 (strojový kód `account_immutable`); WI 162 rez 2 (rozhodnutie riaditeľa #1730 — `expected_version` sa aplikuje aj z `data`, konflikt má 422 `expected_version_conflict`); nález N3 z review BE !64; D-64 (tiché prehltnutie je lživosť), D-37 (jedna tvarová validácia pre WS aj REST), D-68/D-75 (klient rozhoduje strojovým kódom), D-69, D-74",
+  "vysvetlenie": "Pri zmene je tiché prehltnutie nebezpečnejšie ako pri vytvorení: klient požiada o zmenu a dostane **200 OK** s presvedčením, že zmena prebehla, hoci sa nedotkla ničoho. Preklep v kľúči `expected_version` je najkritickejší príklad — keby sa ignoroval, klient by si myslel, že má optimistic locking, a v skutočnosti by prepisoval bez kontroly verzie. Od WI 149 je neznámy kľúč 422 so strojovým kódom `unknown_field`.",
+  "pozor": "Test dopĺňa `expected_version` z aktuálneho náhľadu transakcie (optimistic locking), aby neznámy kľúč nespadol na `expected_version` a nie na tvar tela. **Od WI 162 rez 2 len ak ho fixtúra sama nezadala** — inak by príklad s úmyselne zlou verziou nevypovedal nič. `invalid` je prázdne zámerne — tvar sumy na tejto ceste kryje `txn_update_amount.json`, táto fixtúra kryje kľúče.",
+  "valid": [
+    {
+      "request": {
+        "amount": "10.00",
+        "note": "kľúče prepísané bez preklepu"
+      },
+      "stored_minor": "1000"
+    },
+    {
+      "request": {
+        "amount": "-2.50",
+        "status": "reconciled"
+      },
+      "stored_minor": "-250"
+    }
+  ],
+  "invalid": [],
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "10.00",
+        "amounte": "99.00"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "preklep v peňažnom kľúči pri zmene — pred WI 149 by to znamenalo „pole sa netýka“ a odpoveď by bola 200 OK"
+    },
+    {
+      "request": {
+        "amount": "10.00",
+        "expected_verzion": 1
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "preklep v kľúči verzie. Ignorovať ho znamená sľúbiť optimistic locking a nedávať ho — klient by prepisoval bez kontroly. Skutočná kontrola beží z kľúča `expected_version`, ktorý sem dopĺňa test."
+    },
+    {
+      "request": {
+        "amount": "10.00",
+        "account_id": "040e8400-e29b-41d4-a716-446655440004"
+      },
+      "status": 422,
+      "error_code": "account_immutable",
+      "dôvod": "Poradie strážcov: `account_id` **nie je** neznámy kľúč. `validate_shape` ho odmietne menovaným dôvodom `account_immutable` (transakciu nemožno presunúť medzi účtami — iný rez) **skôr**, než príde na `reject_unknown_keys`, a REST DTO ho preto vedome deklaruje, aby neprišiel o všeobecnejšie `unknown_field`. Od WI 162 má toto odmietnutie aj vlastný strojový kód: predtým bol generické `rejected`, lebo `account_immutable` chýbalo v tabuľke `REJECT_CODES` a `reject()` padol na fallback. **Status 422 sa tým nemenil** — zmerané, fallback bol 422 aj pred zmenou; mení sa len kód, podľa ktorého FE rozlišuje hlášku (D-68/D-75: text `error` sa prekladá a nie je stabilný identifikátor). Meria to test `wi162_txn_update_account_id_vracia_kod_account_immutable`."
+    },
+    {
+      "request": {
+        "amount": "10.00",
+        "expected_version": 999
+      },
+      "status": 409,
+      "error_code": "expected_version",
+      "dôvod": "WI 162 rez 2: kľúč, ktorý fixtúra zadá sama, sa už nedopĺňa z náhľadu — táto hodnota je teda skutočný vstup a dokazuje, že `expected_version` z tela REST skutočne putuje do porovnania so stavom riadka a nie je zahodený. 409 patrí nezhode **so stavom riadka**: uzol dopytu rozumie, len mu prekáža verzia. Rozpor **vnútri dopytu** (obálka proti `data`) je iná vec — 422, pozri `ws_invalid`."
+    }
+  ],
+  "ws_invalid": [
+    {
+      "op_envelope": {
+        "type": "txn_update",
+        "expected_version": 1,
+        "data": {
+          "amount": "10.00",
+          "expected_version": 2
+        }
+      },
+      "status": 422,
+      "error_code": "expected_version_conflict",
+      "dôvod": "Rozhodnutie riaditeľa #1730. `expected_version` je v obálke `fin.op` **aj** v `data` a hodnoty sa líšia. Uzol nevie, ktorú stranu klient myslel, a **nesmie** si ticho vybrať: obálka=1 by riadok prepísala bez kontroly, ktorú klient poprel v `data`, `data`=2 by zas ignorovala obálku. Oboje je tichá precedencia, teda D-64. Kód je `expected_version_conflict`, status 422 — nie 409, lebo 409 tvrdí, že dopytu sme porozumeli a vadí nám verzia riadka. Na WS ceste status nie je: strojová hlavička je text dôvodu odmietnutia a 422 z neho mapuje `reject()` v `REJECT_CODES`. Status meria unit test `reject_mapuje_expected_version_conflict_pred_expected_version` (priamo na tabuľke, lebo REST DTO má jediné `expected_version` a tento rozpor cez neho nevznikne); kód a to, že uzol nič nezapíše, meria WS test `wi162_rez2_fixtura_d69_viaze_conflict_na_ws_handler`."
+    },
+    {
+      "op_envelope": {
+        "type": "txn_update",
+        "expected_version": 2,
+        "data": {
+          "amount": "10.00",
+          "expected_version": 1
+        }
+      },
+      "status": 422,
+      "error_code": "expected_version_conflict",
+      "dôvod": "Ten istý rozpor obrátene. Pravidlo nesmie závisieť od toho, ktorá strana je väčšia alebo ktorá 'vyzerá autoritatívnejšie' — inak by precedencia bola len skrytá v pravidle, nie v kóde."
+    }
+  ],
+  "ws_valid": [
+    {
+      "op_envelope": {
+        "type": "txn_update",
+        "expected_version": 1,
+        "data": {
+          "amount": "10.00",
+          "expected_version": 1
+        }
+      },
+      "dôvod": "Rovnaká hodnota v obálke aj v `data` nie je rozpor: klient povedal to isté dvakrát. Platí normálne porovnanie so stavom riadka — pri zhode operácia prejde. Odmietať taký dopyt by trestalo korektného klienta."
+    }
+  ]
+}

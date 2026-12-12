@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_map_amount_mode_conflict",
+  "error": "csv: map_conflict: `Suma` a zároveň `Výber`/`Vklad` — zvoľ jeden režim sumy (`Typ`/`Type` režim sumy nie je; ten sa mapuje na `direction`)"
+}

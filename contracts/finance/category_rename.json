@@ -1,0 +1,46 @@
+{
+  "zdroj_rozhodnutia": "WI 168 (MYHSN-80 — operácia `category_update`, premenovanie kategórie), F18e rez 1 (WI 56) priniesol strom, WI 168 dopĺňa chýbajúce sloveso; D-37 (REST a WS idú tou istou operáciou, dvere neprepisujú), D-69 (BE fixture = zdroj pravdy, FE si ju vendoruje), D-68 (FE mapuje `(HTTP, strojový kód)`; text `error` sa prekladá a nie je identifikátor), D-64 (žiadne pole nesmie zmiznúť; absencia pole nie je vymazanie), #1730 a #1788 (rozhodnutia riaditeľa: `expected_version` sa neprijíma tam, kde sa neporovnáva; nová validácia sa nevzťahuje spätne na log a archív)",
+  "vysvetlenie": "Odpoveď `PUT /m/finance/books/{b}/categories/{c}` — uzol potvrdí **premenovanie** existujúcej kategórie. Kľúče aj typy sú ZMERANÉ zo živého handlera (test `wi168_fixtura_rename_drzi_zivu_odpoved` v `crates/node/tests/finance_wi168_category_rename.rs`), nie prepísané z opisu karty. Odpoveď je **ack operácie**, nie náhľad na kategóriu: nové meno si klient prečíta z `GET /m/finance/books/{b}/categories` (alebo z `…/aggregate`, ktoré meno vracia tiež).",
+  "endpoint": "PUT /m/finance/books/{b}/categories/{c}",
+  "status": 200,
+  "klice": [
+    "op_id",
+    "seq",
+    "record_hash"
+  ],
+  "typy": {
+    "op_id": "string uuid — id operácie, ktoré uzol appendol do ledger kanála knihy; pri opakovanom odoslaní **rovnakého** `op_id` je druhá operácia idempotentný replay (D-35) a efekt je jeden",
+    "seq": "integer — poradie záznamu v ledger kanáli knihy; pečiatka uzla (D-25), klient ju neposiela ani si ju nesmie hádať",
+    "record_hash": "string hex 64 znakov — hash appendnutého záznamu; dôkaz, že premenovanie je v logu, nie len v projekcii"
+  },
+  "pozor_ziadne_meno_v_odpovedi": "Ack **neobsahuje** `name` ani `category_id`. Klient ich pozná — poslal ich. Pridať ich teraz by bolo nové pole bez dôvodu (D-64 z pohľadu FE) a zároveň druhá pravda o tom, ako sa menuje: skutočné meno má FE čítať z výpisu stromu, kde je spolu s `path` a `depth`.",
+  "pozor_meno_nieje_cesta": "**Prečo rename nepotrebuje migráciu ani prepočet:** materializovaná cesta `path` je zostavená z **ID** kategórií (`/<root_id>/<child_id>/`), nikdy nie z mien. Premenovanie teda nemení `path`, `depth` ani poradie výpisu — podstrom ostáva na tom istom indexe a agregácia (`…/aggregate`) dá pred rename a po ňom **tý istý** súčet. Merané: `wi168_rename_nemeni_agregaciu_podstromu` (porovnáva `tx_count`, `tx_total`, `split_count`, `split_total`, `total`), `wi168_rename_premenuje_meno_a_nesiahne_na_id_cestu_hlbku`.",
+  "pozor_bump_verzie": "**`FIN_PROJECTION_VERSION` sa nenavyšuje** (ostáva 11) a nie je to zabudnutie: verzia projekcie zodpovedá na otázku „rebuilduje sa tá istá logová množina do tej istej projekcie?“. Žiadny existujúci log neobsahuje `category_update`, takže rebuild každej existujúcej knižnice je byte-identický a bump by len zbytočne zneplatnil cache checksumov na uzloch používateľov. Nová operácia je aditívna a starší uzol ju pri obnove **hlasne odmietne** (`fin.op: neznamy typ operacie`, whitelist `OP_TYPES`) — nesilencuje divergenciu. Merané: `wi168_rebuild_z_logu_dava_ten_isty_strom_s_premenovanym_menom`.",
+  "pozor_expected_version": "**`expected_version` tu nie je a neprijíma sa** — 422 `unknown_field`. `fin_category` nemá stĺpec verzie (na rozdiel od `fin_account` a `fin_transaction`), takže prijať kľúč, ktorý nik neporovnáva, by bola tá istá tichá lživosť, ktorú rozhodnutie #1730 opravilo pri `txn_update`: klient by veril, že je chránený voči strate zápisu. Optimistické zamykanie kategórií (verzia na entite) je samostatná karta, nie vedľajší efekt menu. Merané: `wi168_expected_version_sa_prijat_nedostane_422`.",
+  "pozor_role": "Premenovať smie **Vlastník a Správca** (slovník kategórií spravuje rovnako ako slovník príjemcov a štítkov, dok 1018 §4). Účtovník, Člen aj Čitateľ: 403 `not_manager`. Zmena roly by bola zmena matice v `role_allows`, nie v handleri. Merané: `wi168_matica_rol_ucetnik_a_citatel_nesmu_premenovat`.",
+  "pozor_odmietnutia": "Kódy, ktoré táto cesta reálne vracia (merané v `crates/node/tests/finance_wi168_category_rename.rs`): **400** `category_name` (prázdne, len medzery, riadiaci znak, > 200 znakov — rovnaká vetva ako pri `category_create`, D-37), **404** `category_not_found` (kategória v knihe nie je), **422** `unknown_field` (akýkoľvek kľúč navyše vrátane `expected_version` a `kind`), **403** `not_manager`, **405** (metóda na ceste nie je: `PUT …/categories/{c}/move`, `POST …/categories/{c}`). Chybové obálky majú tvar `error` + `code` — FE mapuje `code`, nie text (D-68).",
+  "pozor_kind_sa_nemeni": "`kind` (`expense` | `income`) je na tejto ceste **neznámy kľúč**, nie nepovolená hodnota: zmena druhu by spätne preklasifikovala už zapísané transakcie a mesačný report by po premenovaní ukázal iné čísla. To je iný úmysel a potrebuje vlastnú kartu. `parent_id` je likewise odmietnutý — presun má vlastnú cestu `POST …/categories/{c}/move` s vlastnou strážou cyklu (`category_cycle`) a hĺbky (`category_depth_exceeded`).",
+  "pozor_replay": "**Rozhodnutie #1788:** stráž neznámych kľúčov platí len na **živej** ceste (`ParseMode::Live`). Replay a `rebuild_projection` idú pôvodným správaním — logy a archívy na uzloch používateľov nevidíme, takže uzol, by dnes odmietol vlastný starší log, by používateľa pripravil o knihu. Merané: `wi168_ziva_cesta_odmieta_replay_a_rebuild_prijimaju` (korektná operácia prejde v oboch režimoch; živá odmietne `kind`, replay ho prijme).",
+  "request": {
+    "endpoint": "PUT /m/finance/books/{b}/categories/{c}",
+    "klice": [
+      "name"
+    ],
+    "typy": {
+      "name": "string — 1..200 znakov **po orezaní**, bez riadiacich znakov, medzery vnútri povolené; unikátnosť sa nevyžaduje (kategórie rozlišuje strom, nie meno — duplicitné meno bolo vždy legálne a nová uniqutnosť by bola spätnej aplikovaná validácia)"
+    },
+    "pravidla": [
+      "žiadny ďalší kľúč: `deny_unknown_fields` → 422 `unknown_field` (vrátane `expected_version`, `kind`, `parent_id`)",
+      "`name` je povinný; chýbajúce pole odmietne axum (422, `text/plain`, bez `code`)",
+      "`category_id` sa berie z **cesty**, nie z tela — dve pravdy o tom, ktorá kategória sa menuje, nie sú prípustné"
+    ],
+    "priklad": {
+      "name": "Opravy a servis"
+    }
+  },
+  "priklad": {
+    "op_id": "7c1f9a2e-5b44-4c1a-9d3f-1a2b3c4d5e6f",
+    "seq": 12,
+    "record_hash": "<record_hash_hex64>"
+  }
+}

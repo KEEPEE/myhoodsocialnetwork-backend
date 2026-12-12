@@ -1,0 +1,43 @@
+{
+  "schema": "mmex-expected/1",
+  "fixture": "encrypted.emb",
+  "source": "mmex_reports",
+  "read_from": "MMEX 1.9.4, MMEX lab host (docker mmex-lab, Xvfb + xdotool), 2026-12-02: encrypted.emb vznikol cez File > Save Database As (Encrypted MMEX Database) z min_v19.mmb; po znovuotvoreni s testovacim heslom MMEX Dashboard ukazal Balance 2304.50 a Total Transactions 3. db_version je prevzata z min_v19.mmb (sifrovany subor sa bez hesla neda precitat). WI 547 (2026-12-08): subor regenerovany v MMEX 1.9.4 (dev host) s heslom z konstanty ENCRYPTED_EMB_TEST_PASSWORD (vlozene cez schranku, overene znovuotvorenim v MMEX); oracle hodnoty sa nemenia (rovnaky zdroj min_v19.mmb). Import .emb nie je podporovany (WI 356/#6667/#6668) - subor sluzi reject-testu emb_unsupported.",
+  "as_of": "2025-12-31",
+  "db_version": {
+    "user_version": 21,
+    "dataversion": "3"
+  },
+  "account_balances": [
+    {
+      "account": "Bezny ucet",
+      "currency": "EUR",
+      "balance_minor": 230450,
+      "scale": 100
+    }
+  ],
+  "category_totals_by_year": [
+    {
+      "category": "Bills:Rent",
+      "year": 2025,
+      "total_minor": -65000,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2025,
+      "total_minor": -4550,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2025,
+      "total_minor": 200000,
+      "scale": 100
+    }
+  ],
+  "counts": {
+    "accounts": 1,
+    "transactions": 3
+  }
+}

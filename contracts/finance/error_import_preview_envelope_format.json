@@ -1,0 +1,4 @@
+{
+  "code": "import_preview_envelope_format",
+  "error": "obálka nesie súbor formátu `ofx` — náhľadová obálka patrí CSV, iné formáty posielaj raw bajtmi tela"
+}

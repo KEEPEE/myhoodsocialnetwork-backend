@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_row_invalid",
+  "error": "riadok 3: csv_bad_date: `2026-13-01` — mesiac mimo 1..12"
+}

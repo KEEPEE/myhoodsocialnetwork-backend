@@ -1,0 +1,27 @@
+{
+  "endpoint": "POST /m/finance/books/{b}/categories/{c}/restore",
+  "klice": [
+    "op_id",
+    "record_hash",
+    "seq"
+  ],
+  "pozor_idempotencia": "Druhý dopyt nad už obnovenou kategóriou je hladká 200 a stav sa nemení (`trashed_on` ostáva null): brána strážkuje podstrom len pri dátume koša, `apply_trash` nastaví null znova. Idempotencia je vo výslednom stave, nie v počte operácií — každý dopyt appendne záznam do logu (D-25), výsledok projekcie je jeden. Merané: `wi215_obnova_uz_obnovenej_idempotencia`.",
+  "pozor_odmietnutia": "Kódy, ktoré táto cesta reálne vracia (merané v `crates/node/tests/finance_wi215_category_restore.rs`): **404** `category_not_found` (kategória v knihe nie je), **403** `not_manager` (Účtovník/Člen/Čitateľ — obnovuje len ten, kto smel zrušiť), **401** bez tokenu. Sonda `POST …/restore` bez tokenu vracia 401, NIE 404 — 401 dokazuje, že routu slúži router (anti-fikcia, vzor WI 203). Obálka `error` + `code` — FE mapuje `code`, nie text (D-68).",
+  "pozor_operacia": "Obnova neprináša nový OP_TYPE: `category_trash` s `trashed_on: null` je invertibilný koš (D-36; kľúč `pozor_kluc_poviny` v `category_trash.json`, `apply_trash`: null = obnovenie). Ruta len ponúka existujúcu operáciu RESTom — presne to chýbalo FE (WI 205: riadok v koši bez tlačidla obnovy, lebo ruta neexistovala). Predcedent: `POST …/transactions/{t}/restore` posiela `txn_delete` s null. Rozhodnutie o agregácii koša (WI 125, dotaz #2041) táto ruta nepredjíma. Merané: `wi215_obnova_existujucej_kategorie_vytiahne_riadok_z_kosa`.",
+  "pozor_role": "Obnoviť smie Vlastník a Správca — handler volá `require_action(…, category_trash)`, teda tú istú maticu rolí ako koš. Účtovník, Člen, Čitateľ: 403 `not_manager`. Merané: `wi215_matica_rol_ucetnik_a_citatel_nesmu_obnovit`.",
+  "request": {
+    "endpoint": "POST /m/finance/books/{b}/categories/{c}/restore",
+    "pravidla": [
+      "`category_id` sa berie z **cesty**, nie z tela — dve pravdy o tom, ktorá kategória sa obnovuje, nie sú prípustné",
+      "telo sa neposiela; `trashed_on: null` dopĺňa handler do operácie — kľúč musí byť prítomný (D-64: absencia nie je null)",
+      "query parametre sa nepoužívajú a neznámy query parameter sa ignoruje (na tejto ceste nie je `Query` extractor)"
+    ],
+    "telo": "žiadne"
+  },
+  "status": 200,
+  "typy": {
+    "op_id": "string uuid — id operácie `category_trash` s `trashed_on: null` appendnutej do ledger kanála knihy; opakované odoslanie toho istého `op_id` je idempotentný replay (D-35) s jedným efektom",
+    "record_hash": "string hex 64 znakov — dôkaz, že obnova je v logu, nie len v projekcii",
+    "seq": "integer — poradie záznamu v ledger kanáli knihy (D-25); klient ju neposiela ani nesmie hádať"
+  }
+}

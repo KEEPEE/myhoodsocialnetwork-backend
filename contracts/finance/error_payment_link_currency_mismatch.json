@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_currency_mismatch",
+  "error": "payment_link_currency_mismatch: noha CZK, transakcia EUR, faktúra EUR — v tomto režime žiadny FX, všetky tri sa musia rovnať (#3365)"
+}

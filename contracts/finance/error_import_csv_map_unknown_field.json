@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_map_unknown_field",
+  "error": "csv: map_unknown_field: pole `pole` nie je kanonické (dovolené: date, payee, amount, withdrawal, deposit, direction, category, subcategory, notes, number, tags, ignore)"
+}

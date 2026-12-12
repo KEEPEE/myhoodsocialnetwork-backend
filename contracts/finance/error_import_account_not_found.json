@@ -1,0 +1,4 @@
+{
+  "code": "account_not_found",
+  "error": "cieľový účet `00000000-0000-4000-8000-000000000000` v knihe neexistuje alebo je v koši"
+}

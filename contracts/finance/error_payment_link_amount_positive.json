@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_amount_positive",
+  "error": "payment_link_amount_positive: amount_minor je 0 — noha s nulovou magnitúdou nič nehradí"
+}

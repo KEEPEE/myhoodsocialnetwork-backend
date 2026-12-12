@@ -1,0 +1,4 @@
+{
+  "code": "invalid_status",
+  "error": "invalid_status: txn_reconcile status je len reconciled | followup | unreconciled, nie 'confirmed'"
+}

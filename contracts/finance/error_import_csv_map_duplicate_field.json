@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_map_duplicate_field",
+  "error": "csv: map_duplicate_field: pole `amount` mapované viackrát (stĺpce: Suma, Suma2)"
+}

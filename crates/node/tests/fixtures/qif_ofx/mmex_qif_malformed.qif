@@ -1,0 +1,22 @@
+!Type:Bank
+!WI 565 (MYHSN-98 medzera): QIF fixture s dátumami v maske DD.MM.YYYY —
+!vetva, akú MMEX v cz/sk locales exportuje podla miestneho nastavenia
+!(zrkadlované podla dokumentovanej schémy; skutočný export MMEX vyžaduje
+!Windows VM — viď README.md vedľa tohto súboru).
+!Importér defaultuje MM/DD/YYYY (koreň QIF), preto defaultná obálka tento
+!súbor odmietne menovito `qif_bad_date` s číslom záznamu a nezapíše nič
+!(atomicita). Obálka s kľúčom `date_format: "DD.MM.YYYY"` ho prijme — formát
+!dátumu volí používateľ, importer ho neháda (WI 224). Tvar záznamov je
+!rovnaký ako v `mmex_qif_export.qif` (D/T/P/M/L, záznamy ukončené `^`).
+D31.12.2025
+T-1250.00
+PPekáreň
+Mrožky
+LPotraviny
+^
+D06.01.2026
+T1500.00
+PZamestnávateľ
+Mplata
+LPríjem
+^

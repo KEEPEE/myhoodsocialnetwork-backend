@@ -1,0 +1,50 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 124), D-74 (request fixtures sú zmluva, nie komentár)",
+  "vysvetlenie": "Request fixture poľa `name` pri vytváraní príjemca. Každý príklad sa **prehraje proti skutočnému handleru** (test `wi124_request_fixtures_držia_skutočný_handler`), takže toto nie je opis pravidiel, ale overiteľná zmluva: ak uzol zmení hranicu alebo kód, test sčervenie.",
+  "namespace_adresar": "contracts/finance/requests/payees/ — D-74 test peňažných fixtures (`contracts/finance/requests/*.json`) vyžaduje od každého súboru kľúč `field` (peňažné pole). Nepeňažná fixture vedľa nich by ten test rozstrelila; presne to sa stalo pri rebaze na F18d. Adresárový namespace je zámok, nie kozmetika.",
+  "endpoint": "POST /m/finance/books/{book_id}/payees",
+  "pole": "name",
+  "pravidla": "1..200 znakov **po orezaní**, bez riadiacych znakov, medzery vnútri povolené (príjemca je meno organizácie, nie štítok). Ukladá sa orezaná hodnota — brána počítala kolíziu mena s tou istou hodnotou, ktorú index uvidí.",
+  "pripady": [
+    {
+      "popis": "meno príjemcu — platné a neplatné hodnoty",
+      "valid": [
+        "Coffeina s.r.o.",
+        "Narodni sportovni arena",
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      ],
+      "invalid": [
+        {
+          "value": "",
+          "status": 400,
+          "kod": "payee_name",
+          "dovod": "prazdne meno"
+        },
+        {
+          "value": "    ",
+          "status": 400,
+          "kod": "payee_name",
+          "dovod": "len medzery — po orezani je meno prazdne"
+        },
+        {
+          "value": "Riadok1\nRiadok2",
+          "status": 400,
+          "kod": "payee_name",
+          "dovod": "riadiaci znak (newline) rozbije export aj vypis"
+        },
+        {
+          "value": "\u0007 zvon",
+          "status": 400,
+          "kod": "payee_name",
+          "dovod": "riadiaci znak na zaciatku"
+        },
+        {
+          "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "status": 400,
+          "kod": "payee_name",
+          "dovod": "201 znakov > MAX_NAME 200"
+        }
+      ]
+    }
+  ]
+}

@@ -11,33 +11,105 @@ publish.workspace = true
 name = "myhsn-node"
 path = "src/main.rs"
 
+# **WI 555 (F21-B):** testovací doplnok pre testy hostiteľa — malý binárny
+# program, ktorý hovorí protokolom doc 1267 §4 (NDJSON JSON-RPC cez
+# stdin/stdout) a má voliteľné režimy zlyhania (`MH_TEST_PLUGIN_MODE`:
+# ok, crash, timeout, infinite_output, bad_json, bad_protocol, bad_output,
+# log_password, wrong_secret). **Testovací artifact, nie súčasť balíka:**
+# deploy job balíča iba `myhsn-node`; tento bin existuje kvôli §8 testom
+# (pád doplnku, timeout, zakázané právo, zlý výstup, logovanie hesla).
+# Žiadne MMEX znalosti (D-104) — len protokol a prepis bajtov.
+[[bin]]
+name = "mh_test_plugin"
+path = "src/bin/mh_test_plugin.rs"
+
+# **WI 200:** `harness = false` LEN pre test-target `finance_wi65_perf` —
+# vlastný runner (`fn main`) je v `tests/finance_wi65_perf.rs`. Dôvod: libtest
+# zachytáva stdout celého testového procesu a pri úspešnom teste ho zahodí —
+# v stopách pipeline 4064 (joby 19506, 19514) nie je jediná `println` z
+# úspešného testu a výstup z nového vlákna z `809d282` neprešiel tiež.
+# Runner tlačí namerané hodnoty benchu + budget na stdout bez capture
+# (DOSLOVNE v stope jobu `test`) a pri prekročení budgetu vráti nenulový
+# exit kód. Žiadny iný test-target tohto repa sa tohto netýka.
+[[test]]
+name = "finance_wi65_perf"
+harness = false
+
+# **F17a (MYHSN-71, D-36):** moduly uzla sú cargo feature. `module-hello` je
+# v `default`, takže štandardná binárka modul obsahuje; light build
+# (`cargo build -p node --no-default-features`) ho neobsahuje — cesty pod
+# `/m/hello/` v ňom **neexistujú** (nie sú len zakázané) a druh záznamu
+# `HelloItem` uzol odmietne, lebo modul nie je registrovaný.
+# **F18a (MYHSN-76):** `module-finance` — modul Financie (knihy, nastavenia,
+# členstvo). Na rozdiel od `hello` je celá implementácia v `node` (potrebuje
+# JSON a SQL), jadro pozná len druh `FinOp` v `MODULE_KINDS`. Light build ho
+# neobsahuje: `/m/finance/*` neexistuje a `fin.op` (kind 15) sa odmietne.
+# **WI 136 (F18b rez 2):** `module-finance` teraz viaza aj voliteľnú
+# regulárnu závislosť `finance_dom` — uzol v produkčnom kóde volá
+# doménový ECB parser (`finance::ecb::parse_ecb_reference`) a kanonický
+# `rate_to_text` (D-35: autorita pre pravidlá mien/shortov je doména,
+# uzol len skladá a ukladá). Light build (`--no-default-features`)
+# finance_dom neobsahuje — `/m/finance/*` v ňom stále neexistuje.
+# Graf licenci sa nemení: `finance` je workspace crate a `rust_decimal`
+# už v strome je (MYHSN-77), Cargo.lock pridáva len hranu node→finance.
+[features]
+default = ["module-hello", "module-finance"]
+module-hello = ["myhsn_core/module-hello"]
+module-finance = ["dep:finance_dom"]
+
 [dependencies]
 argon2 = "0.5"
+# **WI 136 (F18b rez 2):** doména Financie ako voliteľná závislosť viazaná
+# na `module-finance` (cez `dep:finance_dom` — žiadny implicitný feature).
+# Uzol ju potrebuje v produkčnom kóde: `POST /m/finance/rates/ecb` volá
+# doménový parser a `rate_to_text` ukladá kanonický TEXT kurzov (D-35).
+# `finance` je first-party workspace crate; tretia strana (`rust_decimal`)
+# je v grafe už z MYHSN-77 — licenčný graf 322 balíkov sa nemení.
+finance_dom = { package = "finance", path = "../finance", optional = true }
+# **F18p (MYHSN-91):** šifrovanie archívu zálohy knihy heslom. `argon2` už
+# v strome (KDF hesiel účtov) — pridávame len AEAD: `aes-gcm` (AES-256-GCM,
+# RustCrypto, MIT/Apache-2.0, auditovaný, malý strom: aead/cipher/ghash/
+# polyval — žiadny nový KDF ani RNG). Voľba pred `age`: `age` je širší
+# formát (recipients, armor) a ťahá výrazne viac balíkov; my potrebujeme
+# jeden režim „zámok heslom“ s vlastnou hlavičkou a KDF argon2id, ktorý
+# už používame. Parita s MMEX: MMEX šifruje súbor AES (doc 1018 §2.15).
+aes-gcm = "0.10"
 # OS RNG pre Argon2 soľ a session tokeny (B4). `argon2`-ov `rand` feature
 # zapína len `password-hash/rand_core` bez `getrandom`, takže OsRng
 # neprináša — pridávame `rand_core` priamo (verzia sedí na strom argon2).
 rand_core = { version = "0.6.4", features = ["std", "getrandom"] }
 axum = { version = "0.8.9", features = ["ws"] }
-axum-server = { version = "0.9.2", features = ["tls-rustls"] }
+# MYHSN-117: `axum-server` bol odstránený — v kóde NEMÁ jedinú referenciu
+# (`grep -rn "axum_server" crates/` = 0, žiadny feature/cfg ho nepoužíva;
+# TLS uzol rieši inak). Cargo ho hlásil ako unused dependency.
 # F12d (MYHSN-47): CORS pre webové originy. `tower-http` bol v strome už
 # doteraz **transitive** (0.6.11), teraz je priamo a s feature `cors` —
 # pridanie features teda neprináša novú verziu ani nový strom.
-tower-http = { version = "0.6", features = ["cors"] }
+# **MYHSN-147 (WI 584):** feature `fs` pridáva `ServeDir`/`ServeFile` pre
+# voliteľné servírovanie statického Flutter web buildu (`[web] root`).
+# Do grafu pribudnú `mime_guess` + `http-range-header` (obe MIT/Apache-2.0,
+# FSL-kompatibilné); `percent-encoding` a `tokio-util` sú v grafe už.
+# Manifest licencií obstaráva `python3 tools/notices.py --write`.
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+# **MYHSN-147:** `tower::Service`/`ServiceExt::oneshot` — vrstva
+# [`node::web`] volá ServeDir/ServeFile ako tower services. Balík `tower`
+# 0.5.x je v grafe už transitive, pridáva sa len priama hrana (žiadny nový
+# balík, licenčný graf sa nemení).
+tower = "0.5"
 blake3 = "1"
 # Balík sa menuje `core` (per špecifikácia workspace), ale v node ho
 # importujeme pod aliasom `myhsn_core`: makrá (#[tokio::main]) emitujú
 # absolute cesty `::core::…` a dependency named `core` by shadowol
 # sysroot crate `core`. `cargo tree -p core` tak stále funguje.
 myhsn_core = { package = "core", path = "../core" }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 minicbor = { version = "2.3.1", features = ["std"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 rustls = "0.23"
 serde = { version = "1.0.229", features = ["derive"] }
 # JSON telá REST odpovedí (B3: /channels, /node/info).
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "process", "io-util", "sync", "fs"] }
-tokio-tungstenite = "0.30.0"
 toml = "1.2.1"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
@@ -53,6 +125,23 @@ livekit-api = "0.10.2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # SHA-256 stiahnutého archívu (pin per platforma) — už je v strome cez livekit-api.
 sha2 = "0.10"
+lopdf = { version = "0.47", default-features = false }
+owned_ttf_parser = "0.25"
+# **WI 352:** generátor XLSX (OOXML) pre export transakcií a faktúr. Feature
+# `rust_decimal` by sa ponúkala (presný decimal), ale presné desatinné čísla do
+# `<v>` nepíše — robí `to_f64()` — a to je presne tá chyba, ktorú
+# `finance_amount.rs` rieši reťazcovou aritmetikou bez f64 (D-35). Sumy preto
+# počítame sami z kanonického reťazca a píšeme ich `write_number_with_format`.
+# Východzie features sú prázdne, takže nový strom je len `zip 9.9.0` (zápisová
+# cesta kontajnera) a tri drobnosti, ktoré `zip 9.x` vyžaduje.
+rust_xlsxwriter = "0.105.0"
+# **WI 534:** zápis ZIP kontajnera (mesačný balík pre účtovníka). Presun
+# z `[target.'cfg(windows)']` do zdieľaných závislostí — tá istá verzia 2.x
+# a tie isté features `deflate`, aké už používa `calls/manager.rs` na
+# Windows; `Cargo.lock` sa nezmení (zip 2.6.1 v ňom je), **žiadna nová
+# závislosť nepribúda** (licenčná brána F16). Mení sa len platformová
+# viditeľnosť: balík sa zapisuje všade, nie len na Windows.
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # Rozbalenie LiveKit archívu: Linux release = .tar.gz, Windows = .zip.
 [target.'cfg(unix)'.dependencies]
@@ -62,16 +151,43 @@ tar = { version = "0.4", default-features = false }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-zip = { version = "2", default-features = false, features = ["deflate"] }
 # Job Object s KILL_ON_JOB_CLOSE (potomok zomrie s uzlom). `windows-sys`
 # je ľahší než `windows` (len FFI deklarácie, bez COM wrapperov).
 # `Win32_System_Threading` je nutný: gatuje JOBOBJECT_EXTENDED_LIMIT_INFORMATION.
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+# **WI 561 (F21-B2):** `Win32_System_Diagnostics_ToolHelp` pridal sandbox
+# doplnkov — CREATE_SUSPENDED spawn → assign do jobu → resume primary
+# threadu cez toolhelp snapshot (plugins/sandbox.rs::win_job). Feature
+# nemení Cargo.lock (rovnaká verzia 0.59, len ďalší feature gate).
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_System_Diagnostics_ToolHelp"] }
 
-[dev-dependencies]
+# **F18c rez A (MYHSN-78):** parita uzol <-> cista domaina. Povodne LEN
+   # dev-dependency (pozri komentár vyššie k [features]). **WI 136**
+   # pridáva tú istú doménu aj ako voliteľnú regulárnu závislosť viazanú
+   # na `module-finance` — produkčný handler importu ECB ju potrebuje.
+   # Dev-dependency ostáva: parity testy (`parita_uzol_vs_domena_hranice_a_kos`)
+   # ju vidia aj pri `--no-default-features`. Domaina je autorita
+   # pre pravidla zostatku; uzol ma vlastny SQL predikat, a ak sa rozidu,
+   # test to chyti.
+   [dev-dependencies]
+   finance_dom = { package = "finance", path = "../finance" }
+# MYHSN-117: `tokio-tungstenite` patrí sem — používajú ho LEN integrné testy
+# (tests/ws_sync.rs, tests/cors_http.rs: skutoční WS klienti). V
+# [dependencies] bol nepravda: lib/bin ho nepoužíva a cargo ho tam preto
+# hlásil ako unused. Presun mení umiestnenie, nie verziu.
+tokio-tungstenite = "0.30.0"
 # split()/StreamExt pre WS klientov v integrných testoch
 futures = "0.3"
 # ServiceExt::oneshot — volanie axum routera v unit testoch media bez soketu
 tower = "0.5"
 # base64(SHA-256(telo)) pri podpisovaní testovacích LiveKit webhookov
 base64 = "0.21"
+# **WI 352:** čítač XLSX pre **round-trip test** (`tests/finance_wi352_xlsx_export.rs`
+# otvorí bajty, ktoré uzol vygeneroval, a porovná bunky s CSV generátorom).
+# **Dev-only, vedome:** produkčná cesta XLSX len zapisuje — uzol nikdy XLSX
+# nečíta, takže calamine nesmie skončiť v `[dependencies]`: bol by to mŕtvy
+# strom v binárke (a `cargo deny` by ho počítal ako runtime závislosť).
+# Východzie features (bez `dates`) stačia: dátumovú bunku číta aj tak ako
+# sekvenčný deň — formát `yyyy-mm-dd` ju dostáva do `Data::DateTime`, ktorého
+# `as_f64()` je ten istý deň. Feature `dates` by nepriniesla nič, čo test
+# nepotrebuje, a pridala by konverzie, ktoré export nerieši.
+calamine = "0.39.0"

@@ -1,0 +1,4 @@
+{
+  "code": "payee_merge_self",
+  "error": "payee_merge_self: zdroj a cieľ zlúčenia sú ten istý príjemca"
+}

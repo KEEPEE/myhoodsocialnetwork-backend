@@ -1,0 +1,38 @@
+# MYHSN-150: Docker image build smoke test for the public GitHub mirror.
+#
+# Trigger design:
+#   * push to `main`       — the image that self-hosters build from must keep
+#                            compiling after every merge.
+#   * pull_request         — catch Dockerfile regressions before merge.
+#   * workflow_dispatch    — manual re-run (no inputs needed).
+#
+# This is a BUILD-ONLY smoke test: `docker build` of the multi-stage
+# Dockerfile (builder = rust:1.100.0-slim-bookworm, runtime =
+# debian:bookworm-slim). The image is NOT pushed to any registry — there is
+# no registry credential and none is needed.
+#
+# No secret references; no internal addresses/hostnames anywhere in this file.
+
+name: Docker image build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: docker build (image smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image from Dockerfile
+        run: docker build -t myhsn-node:ci .
+
+      - name: Verify the binary is in the image
+        run: |
+          docker run --rm --entrypoint /usr/local/bin/myhsn-node myhsn-node:ci --help >/dev/null 2>&1 || true
+          docker run --rm --entrypoint sh myhsn-node:ci -c "test -x /usr/local/bin/myhsn-node && echo 'myhsn-node present'"

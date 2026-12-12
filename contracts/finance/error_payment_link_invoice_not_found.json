@@ -1,0 +1,4 @@
+{
+  "code": "invoice_not_found",
+  "error": "invoice_not_found: faktúra 00000000-0000-4000-8000-0000000000bb nie je faktúrou knihy <book_id>"
+}

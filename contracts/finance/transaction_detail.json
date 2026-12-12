@@ -1,0 +1,36 @@
+{
+  "account_id": "<account_id>",
+  "amount_minor": "1000",
+  "category_id": null,
+  "currency_scale": 2,
+  "date": "2026-03-10",
+  "followup": null,
+  "note": "nákup",
+  "payee_id": null,
+  "splits": [
+    {
+      "amount_minor": "600",
+      "category_id": null,
+      "note": "jedlo",
+      "payee_id": null,
+      "seq": 1,
+      "split_id": "<split_id_1>"
+    },
+    {
+      "amount_minor": "400",
+      "category_id": null,
+      "note": "doprava",
+      "payee_id": null,
+      "seq": 2,
+      "split_id": "<split_id_2>"
+    }
+  ],
+  "status": "unreconciled",
+  "tags": [
+    "dovoz",
+    "osobné"
+  ],
+  "trashed_on": null,
+  "tx_id": "<tx_id>",
+  "version": 1
+}

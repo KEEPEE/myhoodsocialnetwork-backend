@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_overallocates_transaction",
+  "error": "payment_link_overallocates_transaction: súčet živých noh platby <tx_id> + noha 60000 = 120000 presahuje magnitúdu platby 100000"
+}

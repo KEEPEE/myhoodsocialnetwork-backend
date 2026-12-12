@@ -1,8 +1,11 @@
 # Workspace pre backend MyHoodSocialNetwork (P2P sieť pre malé komunity).
 # D-02: jedno jadro (crates/core, sans-IO) + binárka uzla (crates/node).
+# MYHSN-77/F18b: crates/finance = čistý číselný model mien a kurzov (D-35),
+# bez I/O — F18a (item 52) ho bude volať, preto je samostatný (nebilí sa
+# s fin_* tabuľkami a endpointmi).
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/node"]
+members = ["crates/core", "crates/node", "crates/finance"]
 
 [workspace.package]
 version = "0.1.0"

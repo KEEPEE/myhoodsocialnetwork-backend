@@ -1,0 +1,4 @@
+{
+  "code": "invoice_delivery_date",
+  "error": "invoice_delivery_date: delivery_date musi byt ISO datum YYYY-MM-DD"
+}

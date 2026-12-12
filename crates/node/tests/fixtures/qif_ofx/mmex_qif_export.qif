@@ -1,0 +1,34 @@
+!Type:Bank
+!WI 565 (MYHSN-98 medzera): QIF fixture v tvare, aký MMEX exportuje podla
+!dokumentovanej QIF schémy (doc 1019 §6, koreň QIF). ZRKADLÍ DOKUMENTOVANÚ
+!SCHÉMU — skutočný export z MMEX desktop app vyžaduje owner's Windows build
+!VM (momentálne vypnutá); nahradenie reálnym exportom je fixture-only zmena
+!(detaily: README.md vedľa tohto súboru).
+!Tvar, ktorý fixture zrkadlí:
+!  - úvodná riadka `!Type:Bank` (importér pozná uzavretú trojicu Bank/Cash/CCard);
+!  - záznamy končia samostatnou riadkou `^`, prázdne riadky sa preskočia ticho;
+!  - kódy riadkov: `D` dátum (MM/DD/YYYY — koreň QIF, default importéra),
+!    `T` suma so znamienkom (kladná = príjem), `N` číslo dokladu (import ho
+!    len hlási v `not_imported`, nikam neukladá — D-100), `P` príjemca,
+!    `M` poznámka, `L` kategória (`Parent:Child` cesta);
+!  - riadky `!` (ako tieto) sú hlavičky — importér ich preskočí s varovaním
+!    `qif_header_ignored` a záznam neovplyvňujú.
+D12/31/2025
+T-1250.00
+PPekáreň
+Mrožky
+LPotraviny
+^
+D01/06/2026
+T1500.00
+N1042
+PZamestnávateľ
+Mplata
+LPríjem
+^
+D01/08/2026
+T-99.90
+PPekáreň
+MNákup ovocia
+LPotraviny:Ovocie
+^

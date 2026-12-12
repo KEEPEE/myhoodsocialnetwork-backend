@@ -1,0 +1,50 @@
+# MYHSN-149: docker-compose stack for a self-hosted MyHood node.
+#
+# Quick start:
+#   1. cp config/node.selfhost.example.toml config/node.selfhost.toml
+#      and edit `allowed_origins` (and anything else you need).
+#   2. mkdir -p web && unzip myhood-web-*.zip -d web   (release asset, MYHSN-148)
+#   3. docker compose up -d
+#
+# The node itself listens on port 8123; in production put it behind a TLS
+# reverse proxy (nginx/traefik examples: docs/SELF-HOST-EN.md §HTTPS).
+
+services:
+  node:
+    # Build the multi-stage image from the Dockerfile in this repository.
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: myhsn-node:latest
+    container_name: myhsn-node
+    restart: unless-stopped
+
+    ports:
+      # Host 8123 -> node HTTP/WS port inside the container.
+      # Behind a reverse proxy you may prefer "127.0.0.1:8123:8123" so the
+      # node is only reachable locally.
+      - "8123:8123"
+
+    environment:
+      # The node reads its TOML config from this path (see the Dockerfile).
+      MYHSN_NODE_CONFIG: /etc/myhsn/node.toml
+      RUST_LOG: info
+
+    volumes:
+      # 1) Node state: SQLite database + ephemeral media blobs.
+      #    Named volume — survives `docker compose down`, back this up
+      #    (docs/SELF-HOST-EN.md §Backup).
+      - myhsn-data:/data
+
+      # 2) Web UI: contents of the release web zip (MYHSN-148), extracted
+      #    into ./web. Read-only. Served by the node when [web] root is set
+      #    in the config. NOTE: node binaries BEFORE MYHSN-147 reject the
+      #    whole [web] section at startup (exit 78) — with an older node,
+      #    remove the [web] section from the config (API-only) or upgrade.
+      - ./web:/srv/myhsn-web:ro
+
+      # 3) Node configuration (no secrets — see config/node.selfhost.example.toml).
+      - ./config/node.selfhost.toml:/etc/myhsn/node.toml:ro
+
+volumes:
+  myhsn-data:

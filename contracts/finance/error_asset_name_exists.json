@@ -1,0 +1,4 @@
+{
+  "code": "asset_name_exists",
+  "error": "asset_name_exists: majetok 'byt 3+1' v knihe uz existuje (bez ohladu na velkost pismen)"
+}

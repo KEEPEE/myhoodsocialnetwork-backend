@@ -1,0 +1,22 @@
+{
+  "applied": 5,
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "content_fingerprint": "<content_fingerprint>",
+  "currency_scale": 2,
+  "detected_format": "mmb",
+  "file_fingerprint": "<file_fingerprint>",
+  "limit_bytes": 33554432,
+  "not_imported": {
+    "CURRENCYFORMATS_V1_do_fin_currency": 1
+  },
+  "ops_total": 5,
+  "per_table": {
+    "fin_account": 1,
+    "fin_category": 1,
+    "fin_payee": 1,
+    "fin_transaction": 2
+  },
+  "size_bytes": 28672,
+  "skipped_already_applied": 0
+}

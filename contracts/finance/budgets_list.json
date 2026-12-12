@@ -1,0 +1,22 @@
+{
+  "count": 1,
+  "has_more": false,
+  "items": [
+    {
+      "amount_minor": "125000",
+      "budget_id": "11111111-1111-4111-8111-111111111111",
+      "category_id": "<category_id>",
+      "currency": "EUR",
+      "currency_scale": 2,
+      "month": 1,
+      "note": null,
+      "year": 2026
+    }
+  ],
+  "limit": 100,
+  "skipped_currency_mismatch": {
+    "count": 0,
+    "items": [],
+    "items_truncated": false
+  }
+}

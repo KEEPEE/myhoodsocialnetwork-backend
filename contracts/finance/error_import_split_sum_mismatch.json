@@ -1,0 +1,4 @@
+{
+  "code": "import_split_sum_mismatch",
+  "error": "split_sum_mismatch: súčet riadkov 40,00 EUR nesedí so sumou 50,00 EUR — celá transakcia bola vrátená (žiadne polozapísané dáta)"
+}

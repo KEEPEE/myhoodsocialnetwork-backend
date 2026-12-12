@@ -1,0 +1,4 @@
+{
+  "code": "import_op_gate_rejected",
+  "error": "duplicate_name: účet s názvom „Raz“ už v knihe existuje — celá transakcia bola vrátená (žiadne polozapísané dáta)"
+}

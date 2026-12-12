@@ -1,0 +1,4 @@
+{
+  "code": "tax_ic_dph_invalid",
+  "error": "tax_ic_dph_invalid: ic_dph musi byt 'SK' a 10 cislic, alebo dve velke pismena a 2 az 12 alfanumerickych znakov (dostali sme '<ic_dph>')"
+}

@@ -1,0 +1,4 @@
+{
+  "code": "import_commit_file_undecodable",
+  "error": "`file` nie je platný hex (očakáva sa hex-reťazec bajtov súboru)"
+}

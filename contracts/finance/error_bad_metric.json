@@ -1,0 +1,4 @@
+{
+  "code": "bad_metric",
+  "error": "`metrics` musí byť sum_amount | count | min_amount | max_amount"
+}

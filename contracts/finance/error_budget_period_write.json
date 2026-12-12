@@ -1,0 +1,4 @@
+{
+  "code": "budget_period",
+  "error": "budget_period: month musi byt cele cislo 1..=12"
+}

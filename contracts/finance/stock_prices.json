@@ -1,0 +1,13 @@
+{
+  "count": 1,
+  "items": [
+    {
+      "created_at": 1767225600,
+      "created_by": "<created_by>",
+      "date": "2026-05-01",
+      "price": "11.25",
+      "provider": null,
+      "source": "manual"
+    }
+  ]
+}

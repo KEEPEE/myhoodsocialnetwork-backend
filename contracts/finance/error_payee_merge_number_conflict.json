@@ -1,0 +1,4 @@
+{
+  "code": "payee_merge_number_conflict",
+  "error": "payee_merge_number_conflict: zlúčenie by zduplikovalo číslo prijatej faktúry pri tom istom odberateľovi"
+}

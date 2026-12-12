@@ -52,6 +52,27 @@ pub enum MsgType {
     /// RevokeChannelRole` — iný menný priestor (typ frame vs. druh záznamu),
     /// zámena hrozí len nečitateľnému kódu, nie drôtu.
     ChannelRoleUpdate = 10,
+    /// **F17a (MYHSN-71, D-36):** zmena stavu modulu na uzle (enable /
+    /// disable / purge). Payload `ModuleUpdate` (MsgType 11) —
+    /// `[module, state, version]`. Broadcast uzla po admin operácii,
+    /// **len reláciám s capom `"modules"`** — rovnaký dôvod ako pri
+    /// `RoleUpdate` a `ChannelRoleUpdate`: starý klient (Dart
+    /// `MhFrame.decode`) na neznámy typ reláciu zahodí a reconnectuje,
+    /// takže broadcast bez brány by spôsobil reconnect loop. Cap tu
+    /// rozhoduje o **doručení** frame, nie o **prístupe** k modulu —
+    /// o prístupe rozhoduje server (D-36).
+    ModuleUpdate = 11,
+    /// **WI 564 (MYHSN-94 medzera):** priebeh importu `.mmb` v % —
+    /// payload `ImportProgress` (MsgType 12), `[book, pct, processed,
+    /// total]`. Broadcast uzla počas write-knižnice importu (po každom
+    /// prekročení percentuálnej hranice), **len reláciám s capom
+    /// `"import_progress"`** — presne ten istý dôvod ako pri
+    /// `RoleUpdate`/`ChannelRoleUpdate`/`ModuleUpdate`: starý klient
+    /// (Dart `MhFrame.decode`) na neznámy typ reláciu zahodí a
+    /// reconnectuje, takže broadcast bez brány by spôsobil reconnect
+    /// loop. Klient, ktorý cap v `Hello` neposiela, frame nikdy
+    /// nedostane (aditívny posun hranice, rovnako ako pri 9→10→11).
+    ImportProgress = 12,
 }
 
 impl MsgType {
@@ -67,6 +88,8 @@ impl MsgType {
             8 => Some(Self::Ack),
             9 => Some(Self::RoleUpdate),
             10 => Some(Self::ChannelRoleUpdate),
+            11 => Some(Self::ModuleUpdate),
+            12 => Some(Self::ImportProgress),
             _ => None,
         }
     }
@@ -481,6 +504,90 @@ pub fn decode_channel_role_update(bytes: &[u8]) -> Result<ChannelRoleUpdate, Wir
     })
 }
 
+/// **F17a (MYHSN-71, D-36):** payload `ModuleUpdate` (MsgType 11) —
+/// `[module, state, version]`. Tvar je **stavový** (aký stav modul práve
+/// MÁ), nie akčný — klient takto prekreslí manifest uzla bez toho, aby
+/// musel skladať postupnosť akcií. `state ∈ enabled | disabled |
+/// migrating | error` ( [`crate::modules::ModuleState`] ), `version` je
+/// schéma modulu, ktorú uzol aplikoval.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ModuleUpdate {
+    pub module: String,
+    pub state: String,
+    pub version: i64,
+}
+
+pub fn encode_module_update(u: &ModuleUpdate) -> Vec<u8> {
+    let mut enc = minicbor::Encoder::new(Vec::new());
+    enc.array(3).expect("in-memory encoder");
+    enc.str(&u.module).expect("in-memory encoder");
+    enc.str(&u.state).expect("in-memory encoder");
+    enc.i64(u.version).expect("in-memory encoder");
+    enc.into_writer()
+}
+
+pub fn decode_module_update(bytes: &[u8]) -> Result<ModuleUpdate, WireDecodeError> {
+    use WireDecodeError::BadCbor;
+    let mut dec = minicbor::Decoder::new(bytes);
+    if dec.array().map_err(|_| BadCbor)? != Some(3) {
+        return Err(BadCbor);
+    }
+    let module = dec.str().map_err(|_| BadCbor)?.to_string();
+    let state = dec.str().map_err(|_| BadCbor)?.to_string();
+    let version = dec.i64().map_err(|_| BadCbor)?;
+    Ok(ModuleUpdate {
+        module,
+        state,
+        version,
+    })
+}
+
+/// **WI 564 (MYHSN-94 medzera):** payload `ImportProgress` (MsgType 12) —
+/// `[book, pct, processed, total]`. Priebeh importu `.mmb` počas
+/// write-knižnice: `book` je hex id knihy (knižná capability z
+/// `GET /m/finance/books`, FE ním udalosť priradí ku svojej knihe),
+/// `pct` 0..=100 (monotónne nerastúce poradie udalostí dáva FE
+/// progresbárku), `processed`/`total` sú počty operácií dávky
+/// (spracované vrátane idempotentne preskočených). Žiadne Obsah
+/// transakcií — len počty a percentá (F18a: kniha je súkromná, do
+/// frame bez autentizácie nepatria dáta knihy; push je bránený capom
+/// `"import_progress"`, ktorý deklaruje až nový klient).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ImportProgress {
+    pub book: String,
+    pub pct: u8,
+    pub processed: i64,
+    pub total: i64,
+}
+
+pub fn encode_import_progress(u: &ImportProgress) -> Vec<u8> {
+    let mut enc = minicbor::Encoder::new(Vec::new());
+    enc.array(4).expect("in-memory encoder");
+    enc.str(&u.book).expect("in-memory encoder");
+    enc.u8(u.pct).expect("in-memory encoder");
+    enc.i64(u.processed).expect("in-memory encoder");
+    enc.i64(u.total).expect("in-memory encoder");
+    enc.into_writer()
+}
+
+pub fn decode_import_progress(bytes: &[u8]) -> Result<ImportProgress, WireDecodeError> {
+    use WireDecodeError::BadCbor;
+    let mut dec = minicbor::Decoder::new(bytes);
+    if dec.array().map_err(|_| BadCbor)? != Some(4) {
+        return Err(BadCbor);
+    }
+    let book = dec.str().map_err(|_| BadCbor)?.to_string();
+    let pct = dec.u8().map_err(|_| BadCbor)?;
+    let processed = dec.i64().map_err(|_| BadCbor)?;
+    let total = dec.i64().map_err(|_| BadCbor)?;
+    Ok(ImportProgress {
+        book,
+        pct,
+        processed,
+        total,
+    })
+}
+
 // --- kódy `Reject` (D-24: Reject s kódom) --------------------------------
 
 /// Nekompatibilná verzia protokolu (hlavička alebo rozsah z `Hello`).
@@ -714,7 +821,17 @@ mod tests {
 
     /// Typ `Ack` je známy hlavičke (inak by `decode_frame` zahodil správu).
     /// **F14a:** typ 9 (`RoleUpdate`) je odteraz známy tiež.
-    /// **F14c:** typ 10 (`ChannelRoleUpdate`) — typ 11 už nie.
+    /// **F14c:** typ 10 (`ChannelRoleUpdate`).
+    /// **F17a (MYHSN-71):** typ 11 je `ModuleUpdate` — posun hranice
+    /// „neznámy typ“ z 11 na 12. Zmena je aditívna: frame s typom 11
+    /// starý klient **nepozná a zahodí** (rovnako ako predtým), preto
+    /// sa posiela len reláciám s capom `"modules"` (`ws::PushGate::
+    /// Modules`) — stará relácia ho nikdy nedostane.
+    /// **WI 564 (MYHSN-94 medzera):** typ 12 je `ImportProgress` —
+    /// hranica sa posúva z 12 na 13, rovnaká aditívna úvaha ako pri
+    /// 11: frame s typom 12 starý klient zahodí, preto sa posiela len
+    /// reláciám s capom `"import_progress"` (`ws::PushGate::
+    /// ImportProgress`).
     #[test]
     fn ack_msg_type_known() {
         assert_eq!(MsgType::from_u8(8), Some(MsgType::Ack));
@@ -723,7 +840,53 @@ mod tests {
         assert_eq!(MsgType::RoleUpdate as u8, 9);
         assert_eq!(MsgType::from_u8(10), Some(MsgType::ChannelRoleUpdate));
         assert_eq!(MsgType::ChannelRoleUpdate as u8, 10);
-        assert_eq!(MsgType::from_u8(11), None);
+        assert_eq!(MsgType::from_u8(11), Some(MsgType::ModuleUpdate));
+        assert_eq!(MsgType::ModuleUpdate as u8, 11);
+        assert_eq!(MsgType::from_u8(12), Some(MsgType::ImportProgress));
+        assert_eq!(MsgType::ImportProgress as u8, 12);
+        assert_eq!(MsgType::from_u8(13), None);
+    }
+
+    /// **WI 564 (MYHSN-94 medzera):** `ImportProgress` musí prejsť
+    /// roundtripom (dôkaz, že broadcast priebehu importu, ktorý uzol
+    /// vyšle, vie klient s capom `"import_progress"` prečítať).
+    #[test]
+    fn import_progress_roundtrip() {
+        let u = ImportProgress {
+            book: "ab".repeat(32),
+            pct: 42,
+            processed: 21_000,
+            total: 50_000,
+        };
+        let bytes = encode_import_progress(&u);
+        assert_eq!(decode_import_progress(&bytes).unwrap(), u);
+        // okrajové percentá — pct je u8 a dráha priebehu je 0..=100
+        for pct in [0u8, 1, 99, 100] {
+            let u = ImportProgress { book: String::new(), pct, processed: 0, total: 0 };
+            assert_eq!(decode_import_progress(&encode_import_progress(&u)).unwrap(), u);
+        }
+        // skrátené pole = chyba, nie tichá zhoda
+        let mut short = bytes.clone();
+        short[0] = 0x83; // array(3)
+        assert!(decode_import_progress(&short).is_err());
+    }
+
+    /// **F17a (MYHSN-71):** `ModuleUpdate` je stavový frame modulu —
+    /// `[module, state, version]` musí prejsť roundtripom (dôkaz, že
+    /// broadcast, ktorý uzol vyšle, vie klient prečítať).
+    #[test]
+    fn module_update_roundtrip() {
+        let u = ModuleUpdate {
+            module: "hello".into(),
+            state: "disabled".into(),
+            version: 3,
+        };
+        let bytes = encode_module_update(&u);
+        assert_eq!(decode_module_update(&bytes).unwrap(), u);
+        // skrátené pole = chyba, nie tichá zhoda
+        let mut short = bytes.clone();
+        short[0] = 0x82; // array(2)
+        assert!(decode_module_update(&short).is_err());
     }
 
     /// **F14a — spätná kompatibilita `Hello`:** starý 4-prvký `Hello`

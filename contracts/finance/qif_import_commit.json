@@ -1,0 +1,26 @@
+{
+  "account_id": "<account_id>",
+  "applied": 4,
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "currency_scale": 2,
+  "detected_format": "qif",
+  "duplicate_records_skipped": 0,
+  "file_fingerprint": "a7231e74b48a0fb0cab25a8e052c8097fbfc09505c7da54a7578aee2db79de1f",
+  "limit_bytes": 33554432,
+  "not_imported": {
+    "transaction_number": 1
+  },
+  "ops_total": 4,
+  "per_table": {
+    "fin_transaction": 4,
+    "fin_transfer_link": 2,
+    "fin_tx_split": 2
+  },
+  "qif_type": "Bank",
+  "records_total": 3,
+  "size_bytes": 179,
+  "skipped_already_applied": 0,
+  "splits": 2,
+  "transfers": 1
+}

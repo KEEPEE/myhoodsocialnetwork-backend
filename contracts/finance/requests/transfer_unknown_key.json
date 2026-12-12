@@ -1,0 +1,41 @@
+{
+  "op": "txn_transfer",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/transfers",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "WI 162 (karta, bod 4); WI 90 (`deny_unknown_fields` na tele prevodu); WI 149 (`CodedJson`); D-64 (tiché prehltnutie je lživosť), D-68/D-75 (klient rozhoduje strojovým kódom), D-69, D-74",
+  "vysvetlenie": "Telo prevodu má `deny_unknown_fields` od WI 90, takže neznámy kľúč sa odmietne — ale do WI 162 ho odmietol **axum** a nie uzol: odpoveď bola 422 `text/plain` bez kľúča `code`. Zmluva tak bola pre klienta nepoužiteľná — nevedel strojovo rozlíšiť preklep v kľúči od akejkoľvek inej chyby tela. Handler je od WI 162 na `CodedJson` (to isté obalenie, čo WI 149 použilo na `txn_create`/`txn_update`): status 422 zostáva, text správy zostáva serde text menujúci zlý kľúč, pribudne kľúč `code` s hodnotou `unknown_field`.",
+  "pozor": "Príklady sú na **kľúče**, nie na sumu — peňažný tvar prevodu kryje `transfer_amount.json` (D-74: jeden strážca na fixtúru, inak test nepovie, ktorý zlyhal). `invalid` je preto prázdne zámerne. Test dopĺňa povinné polia `account_id`, `to_book_id`, `to_account_id`, `date` sám, aby príklad nespadol na `missing field` a nie na neznámy kľúč. Telo prevodu `expected_version` **NEMÁ** — prevod zakladá nové riadky, nemení existujúce.",
+  "zmerane_pred_zmenou": "Týn istý dopyt s handlerom na `Json`: status **422**, `content-type: text/plain; charset=utf-8`, telo `Failed to deserialize the JSON body into the target type: amounte: unknown field ...` a **bez kľúča `code`**. Status sa teda zmenou nemení — mení sa len forma tela (plain text → JSON obálka) a pribudne strojový kód.",
+  "valid": [
+    {
+      "request": {
+        "amount": "25.00"
+      },
+      "stored_minor": "2500"
+    }
+  ],
+  "invalid": [],
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "25.00",
+        "amounte": "99.00"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "preklep v peňažnom kľúči na ceste, ktorá má `deny_unknown_fields` ale dosiaľ ho neodmietla strojovým kódom (WI 162, bod 4)"
+    },
+    {
+      "request": {
+        "amount": "25.00",
+        "to_bookid": "050e8400-e29b-41d4-a716-446655440005"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "preklep bez podčiarknika v kľúči cieľovej knihy — najčastejší a najhoršie odhaliteľný tvar; pred WI 162 by klient dostal plain text a žiadny kód"
+    }
+  ]
+}

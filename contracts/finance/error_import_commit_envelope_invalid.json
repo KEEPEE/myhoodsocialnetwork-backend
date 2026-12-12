@@ -1,0 +1,4 @@
+{
+  "code": "import_commit_envelope_invalid",
+  "error": "kľúč `currency_scale` obálka nepripúšťa — mierku meny diktuje cieľový účet, nie klient (D-75)"
+}

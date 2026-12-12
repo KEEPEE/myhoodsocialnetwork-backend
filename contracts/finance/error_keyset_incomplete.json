@@ -1,0 +1,4 @@
+{
+  "code": "keyset_incomplete",
+  "error": "keyset cursor je štvorica (after_year, after_month, after_category_id, after_budget_id) — chýbajú zložky, polovičný cursor je nejednoznačný"
+}

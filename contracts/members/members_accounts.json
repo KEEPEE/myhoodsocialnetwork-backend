@@ -1,0 +1,19 @@
+{
+  "accounts": [
+    {
+      "avatar": {
+        "hash": "0707070707070707070707070707070707070707070707070707070707070707",
+        "url": "/media/avatar-alice"
+      },
+      "device_count": 2,
+      "display_name": "Alica",
+      "username": "alice"
+    },
+    {
+      "avatar": null,
+      "device_count": 1,
+      "display_name": null,
+      "username": "bob"
+    }
+  ]
+}

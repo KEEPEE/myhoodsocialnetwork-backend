@@ -1,0 +1,4 @@
+{
+  "code": "unknown_field",
+  "error": "unknown_field: kľúč „farba“ v tejto operácii nepatrí (dovolené: name, asset_type, currency, currency_scale, value_minor, opened_on, account_id, note, policy_mode, policy_method, annual_rate)"
+}

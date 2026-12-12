@@ -1,0 +1,4 @@
+{
+  "code": "trade_type",
+  "error": "trade_type: je len buy | sell | dividend (prišlo \"short\")"
+}

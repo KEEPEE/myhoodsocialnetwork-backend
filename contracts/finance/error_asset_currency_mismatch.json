@@ -1,0 +1,4 @@
+{
+  "code": "asset_currency_mismatch",
+  "error": "asset_currency_mismatch: majetok je v mene CZK, ucet 'Majetok EUR' v EUR"
+}

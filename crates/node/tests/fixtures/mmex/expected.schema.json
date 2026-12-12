@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "expected.json pre MMEX fixtures (doc 1019 §7, WI 216)",
+  "description": "Ocakavane hodnoty pre testy zhody importu. PRavdou su HODNOTY ODCITANE Z MMEX REPORTOV (doc 1019 §7) — pole 'source' to pinuje: 'mmex_reports' = odcitane z MMEX reportov (pravda pre zhodu); 'not_mmex_reports' = hodnoty NIE su z MMEX reportov a NESMU byt pouzite ako pravda pre zhodu. Peniaze su vzdy integer v najmensich jednotkach (i64 minor units, nikdy float — D-35), 'scale' je nasobok podla CURRENCYFORMATS_V1.SCALE (doc 1019 §3.7).",
+  "type": "object",
+  "required": ["schema", "fixture", "source", "as_of", "db_version", "account_balances", "category_totals_by_year", "counts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "mmex-expected/1" },
+    "fixture": { "type": "string", "minLength": 1, "description": "nazov suboru fixtury, ktoreho sa toto expected.json tyka" },
+    "source": { "enum": ["mmex_reports", "not_mmex_reports"] },
+    "read_from": { "type": ["string", "null"], "description": "odkial a kedy boli hodnoty odcitane (napr. 'MMEX 1.9.4 portable, win-build VM, report Zostatky uctov k 2026-11-20'); null ak source = not_mmex_reports" },
+    "as_of": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "datum, ku ktoremu su zostatky vypocitane (doc 1019 §7: 'zostatky uctov k datumu')" },
+    "db_version": {
+      "type": "object",
+      "required": ["user_version"],
+      "additionalProperties": false,
+      "properties": {
+        "user_version": { "type": "integer", "minimum": 0 },
+        "dataversion": { "type": ["string", "null"], "description": "hodnota kluca DATAVERSION v INFOTABLE_V1 (doc 1019 §2 — '⚠ overit, ktory je smerodajny')" }
+      }
+    },
+    "account_balances": {
+      "type": "array",
+      "description": "zostatok uctu k datumu podla §3.2: INITIALBAL + sumy vkladov - vyberov - odchadzajucich prevodov (TRANSAMOUNT) + prichadzajucich prevodov (TOTRANSAMOUNT); Void a zmazane sa nepocitaju",
+      "items": {
+        "type": "object",
+        "required": ["account", "currency", "balance_minor", "scale"],
+        "additionalProperties": false,
+        "properties": {
+          "account": { "type": "string", "minLength": 1 },
+          "currency": { "type": "string", "minLength": 1, "description": "ISO kod meny (CURRENCY_SYMBOL)" },
+          "balance_minor": { "type": "integer", "description": "i64 minor units, nikdy float" },
+          "scale": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "category_totals_by_year": {
+      "type": "array",
+      "description": "sucty kategorii po rokoch (doc 1019 §7); kategoria je cela cesta s ':' (§3.5)",
+      "items": {
+        "type": "object",
+        "required": ["category", "year", "total_minor", "scale"],
+        "additionalProperties": false,
+        "properties": {
+          "category": { "type": "string", "minLength": 1 },
+          "year": { "type": "integer", "minimum": 1900, "maximum": 2200 },
+          "total_minor": { "type": "integer", "description": "i64 minor units, nikdy float" },
+          "scale": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "pocti entit (ucty, transakcie, kategorie, ...) — integer",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "extra": {
+      "type": "object",
+      "description": "dalsie hodnoty odcitane z obrazoviek/reportov MMEX (napr. pocty podla stavov, kurzy, zostatky akcii) — len odcitane, nie vypocitane; peniaze opat integer minor units"
+    },
+    "omitted": {
+      "type": "array",
+      "description": "co zo specifikacie fixtury v subore NIE JE, lebo sa to v GUI MMEX nedalo spravit (WI 216) — kazda polozka ma 'what' a doslovny 'reason'",
+      "items": {
+        "type": "object",
+        "required": ["what", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "what": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "code": "budget_currency",
+  "error": "budget_currency: kniha pouziva menu 'EUR', rozpočet nemaze pisat v menu 'CZK'"
+}

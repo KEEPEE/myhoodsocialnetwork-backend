@@ -1,0 +1,32 @@
+{
+  "archive_id": "<archive_id>",
+  "book": {
+    "book_id": "<new_book_id>",
+    "category_separator": ":",
+    "created_at": "<created_at>",
+    "created_by": "<created_by>",
+    "currency": "EUR",
+    "currency_scale": 2,
+    "date_format": "YYYY-MM-DD",
+    "default_txn_status": "unreconciled",
+    "fiscal_year_start_day": 1,
+    "fiscal_year_start_month": 1,
+    "name": "Obnova",
+    "template": "empty",
+    "trash_retention_days": 30,
+    "version": 1
+  },
+  "channel": "<channel_id>",
+  "checksum": "<checksum>",
+  "checksum_cache_hit": false,
+  "missing_attachments": {
+    "attachments_bytes": "0",
+    "attachments_count": "0",
+    "attachments_excluded": true
+  },
+  "out_of_log_excluded": true,
+  "projection_version": 21,
+  "record_count": 1,
+  "replayed": 1,
+  "source_book_id": "<book_id>"
+}

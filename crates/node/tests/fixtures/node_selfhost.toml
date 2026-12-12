@@ -1,0 +1,30 @@
+listen = "0.0.0.0:8123"
+data_dir = "/data"
+
+[media]
+cover_max_bytes = 2097152
+avatar_max_bytes = 524288
+
+# --- F10a.1 (MYHSN-33): skupinove volania cez LiveKit SFU ---
+# managed = uzol stiahne a spravuje livekit-server ako potomka
+# (porty 7880/TCP, 7881/TCP, 7882/UDP musia byt publikovane).
+# Kluce sa auto-generuju do /data/addons/livekit/keys.toml (0600).
+[calls]
+mode = "managed"
+# IP/host, ktory uvidia klienti vo WS adrese a v ICE kandidatoch
+public_host = "192.0.2.20"
+node_ip = "192.0.2.20"
+
+# --- F10d (MYHSN-39): moderator = rozhodnutie operatora uzla ---
+# uzol nema model roli; mena v tomto zozname smu POST /calls/kick.
+# pilot: e2E ucety (Windows manager_test, Android pokusnik).
+moderators = ["manager_test", "pokusnik"]
+
+# --- F14a (MYHSN-56): rolovy system ---
+# open = otvorena registracia (default); invite_only = len s pozvankou;
+# admin_approved = registracia pocka na schvalenie adminom.
+# bootstrap_admin = prvy admin uzla (povysi sa pri registracii alebo
+# pri starte, ak uz ucet existuje).
+[auth]
+registration_policy = "open"
+bootstrap_admin = "manager_test"

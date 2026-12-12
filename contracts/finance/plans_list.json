@@ -1,0 +1,23 @@
+{
+  "count": 1,
+  "has_more": false,
+  "items": [
+    {
+      "account_id": "<account_id>",
+      "amount": "12.50",
+      "amount_minor": "1250",
+      "created_by": "<created_by>",
+      "created_seq": "<created_seq>",
+      "created_ts": "<created_ts>",
+      "currency": "EUR",
+      "currency_scale": 2,
+      "day_of_month": 31,
+      "frequency": "monthly",
+      "month": null,
+      "note": null,
+      "plan_id": "f1a1f1a1-f1a1-4f1a-8f1a-f1a1f1a1f101",
+      "weekday": null
+    }
+  ],
+  "limit": 100
+}

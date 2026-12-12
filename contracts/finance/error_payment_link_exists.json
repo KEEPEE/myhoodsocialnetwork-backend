@@ -1,0 +1,4 @@
+{
+  "code": "payment_link_exists",
+  "error": "payment_link_exists: dvojica (platba <tx_id>, faktúra <invoice_id>) je už viazaná (link_id <link_id>) — PK (book_id, tx_id, invoice_id) drží slot (#3365)"
+}

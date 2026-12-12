@@ -1,0 +1,70 @@
+{
+  "op": "account_create",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/accounts",
+  "field": "initial_balance",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-75 (WI 54 #676)",
+  "vysvetlenie": "Počiatočný zostatok sa posiela v hlavnej jednotke; bez kanonického tvaru by '1000' znamenalo 1000 EUR, nie 10,00 €.",
+  "valid": [
+    {
+      "request": {
+        "initial_balance": "10.00"
+      },
+      "stored_minor": "1000"
+    },
+    {
+      "request": {
+        "initial_balance": "0.00"
+      },
+      "stored_minor": "0"
+    },
+    {
+      "request": {
+        "initial_balance": "-2.50"
+      },
+      "stored_minor": "-250"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "initial_balance": "10"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "initial_balance": "10.5"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "initial_balance": "10.005"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    }
+  ],
+  "shape_invalid_poznamka": "Tvar: toto nie je desatinné číslo vôbec — odmieta ho `validate_shape` (`is_canonical_decimal`) ako 422 `rejected`. Je to samostatná vrstva od `amount_format`: 400 amount_format znamená „suma je, ale sedí zle ku škále“.",
+  "shape_invalid": [
+    {
+      "request": {
+        "initial_balance": "abc"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "initial_balance": "10."
+      },
+      "status": 422,
+      "error_code": "rejected"
+    }
+  ]
+}

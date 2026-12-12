@@ -1,0 +1,4 @@
+{
+  "code": "budget_period",
+  "error": "parameter `month` musí byť celé číslo 1..=12"
+}

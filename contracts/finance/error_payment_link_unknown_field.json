@@ -1,0 +1,4 @@
+{
+  "code": "unknown_field",
+  "error": "unknown_field: kľúč „link_id“ v tejto operácii nepatrí (dovolené: tx_id, invoice_id, amount_minor, currency)"
+}

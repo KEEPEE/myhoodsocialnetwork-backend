@@ -1,0 +1,4 @@
+{
+  "code": "tax_dic_invalid",
+  "error": "tax_dic_invalid: dic musi mat 8 az 10 alfanumerickych znakov bez medzier (dostali sme '<dic>')"
+}

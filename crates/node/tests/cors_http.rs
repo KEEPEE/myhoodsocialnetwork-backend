@@ -1,6 +1,7 @@
 //! Integrné testy F12d (MYHSN-47): **CORS** a kontrola **`Origin` pri WS
-//! handshate**. Volajú ten istý router, aký spúšťa `main.rs`
-//! ([`node::build_router`]), HTTP čas cez `tower::ServiceExt::oneshot`
+//! handshate**. Volajú router z rovnakých stavebných blokov ako `main.rs`
+//! (`build_router_with_calls` s explicitným testovacím `[http]` zoznamom
+//! originov), HTTP čas cez `tower::ServiceExt::oneshot`
 //! (presný prístup k hlavičkám, bez soketu), WS čas na **skutočnom
 //! serveri** s `tokio-tungstenite` (handshake nemožno simulovať).
 //!
@@ -33,8 +34,11 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tower::ServiceExt; // oneshot
 
-/// Webový origin z defaultov (`cors::default_allowed_origins`).
-const ALLOWED: &str = "http://192.0.2.10:8080";
+/// Testovací webový origin — MUTANÉ meno hostiteľa (RFC 2606), nie interná
+/// adresa: testy overujú CORS logiku (povolený vs. cudzí origin), nie
+/// konkrétnu IP. Router sa konštruuje s explicitným `[http]` zoznamom
+/// (viď `router()`), takže nie je zavislý na defaultoch z `node.toml`.
+const ALLOWED: &str = "http://web.example.com:8080";
 /// Origin, ktorý v zozname nie je nikdy.
 const EVIL: &str = "http://evil.example";
 
@@ -42,12 +46,24 @@ fn store() -> SharedStore {
     Arc::new(Mutex::new(Store::open_in_memory().unwrap()))
 }
 
-/// Router s defaultnou HTTP vrstvou — presne to, čo dostane uzol bez
-/// sekcie `[http]` v `node.toml`.
+/// Router s EXPLICITNÝM testovacím `[http]` zoznamom originov (ALLOWED).
+/// Defaultná HTTP vrstva (`cors::default_allowed_origins`) obsahuje pilotné
+/// interné adresy — CORS logika (povolený/cudzí/self origin) sa tu testuje
+/// na mutačnom hostiteľovi; defaulty pokrývajú unit testy v `cors.rs` a
+/// test (f) nižšie.
 fn router() -> axum::Router {
-    node::build_router(
+    let http = HttpConfig {
+        allowed_origins: vec![ALLOWED.to_string()],
+    };
+    node::build_router_with_calls(
         store(),
         node::media::MediaRuntime::with_dir(std::env::temp_dir().join("myhsn-cors-test-media")),
+        node::calls::CallsState::off(store()),
+        &http,
+        Arc::new(node::roles::AuthConfig::default()),
+        Arc::new(node::caps::CreateGate::new(
+            node::caps::ChannelsConfig::default(),
+        )),
     )
 }
 
@@ -194,7 +210,7 @@ async fn error_responses_still_carry_acao() {
 }
 
 /// (f) `[http] allowed_origins` nie je dekorácia: vlastný zoznam nahradí
-/// defaulty, takže defaultný pilotný origin zrazu **dostane zamietnuté**.
+/// defaulty, takže origin z testu (a) zrazu **dostane zamietnuté**.
 #[tokio::test]
 async fn configured_origins_replace_defaults() {
     let http = HttpConfig {
@@ -206,6 +222,11 @@ async fn configured_origins_replace_defaults() {
         node::calls::CallsState::off(store()),
         &http,
         std::sync::Arc::new(node::roles::AuthConfig::default()),
+        // MYHSN-128: defaultná brána tvorby kanálov (50/10/20) — CORS
+        // testy kanály nevytvárajú, brána im len doplní povinný parameter.
+        std::sync::Arc::new(node::caps::CreateGate::new(
+            node::caps::ChannelsConfig::default(),
+        )),
     );
     let req = Request::builder()
         .uri("/node/info")
@@ -216,7 +237,7 @@ async fn configured_origins_replace_defaults() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(
         resp.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN).is_none(),
-        "po explicitnom zozname už defaultný origin nesmie prejsť"
+        "po explicitnom zozname už origin z testu (a) nesmie prejsť"
     );
 
     let req = Request::builder()

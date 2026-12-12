@@ -14,10 +14,15 @@ publish.workspace = true
 default = []
 client = []
 server = []
+# **F17a (MYHSN-71, D-36):** fiktívny modul `hello`. Bez neho jadro obsahuje
+# len mechanizmus (trait, stavy, tabuľku druhov) — nie implementáciu modulu.
+# Zapína ho `node` cez `module-hello = ["myhsn_core/module-hello"]`, takže
+# `--no-default-features` (light build) nechá hello vonku v oboch crates.
+module-hello = []
 
 [dependencies]
 blake3 = "1"
 minicbor = { version = "2.3.1", features = ["std"] }
 # B2 (MYHSN-4): skutočné podpisy. ed25519-dalek je výpočet, nie I/O —
 # D-29 zakazuje v jadre tokio/axum/rusqlite, kryptografiu nie.
-ed25519-dalek = "2"
+ed25519-dalek = "3"

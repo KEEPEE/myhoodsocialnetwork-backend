@@ -1,0 +1,4 @@
+{
+  "code": "empty_tx_ids",
+  "error": "empty_tx_ids: zoznam transakcií je prázdny (operácia by neschválila nič)"
+}

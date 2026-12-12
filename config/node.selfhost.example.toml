@@ -1,0 +1,45 @@
+# MYHSN-149: EXAMPLE self-host configuration for the MyHood node.
+#
+# NO SECRETS HERE — this file is intentionally free of passwords, tokens
+# and keys. Copy it and adjust:
+#
+#   cp config/node.selfhost.example.toml config/node.selfhost.toml
+#
+# Mount the copy into the container as /etc/myhsn/node.toml (the shipped
+# docker-compose.yml already does this).
+
+# Address the node listens on. Inside the container 0.0.0.0 is required so
+# the published port works; docker-compose maps host 8123 -> container 8123.
+listen = "0.0.0.0:8123"
+
+# Node state (SQLite database + ephemeral media blobs). In the container
+# this is the mounted volume — back it up, see docs/SELF-HOST-EN.md.
+data_dir = "/data"
+
+# --- Web UI (static Flutter web build) -------------------------------------
+# NOTE: the [web] section is served by node >= MYHSN-147 (sibling card).
+# An older node binary refuses this section (unknown key -> exit 78), so if
+# you run a node built BEFORE MYHSN-147 merged, comment the section out —
+# the node then runs API-only and you can serve the web build from your
+# reverse proxy instead.
+[web]
+# Directory the node serves static files from; SPA fallback to index.html.
+# API stays at /api/... on the same origin (no CORS needed).
+root = "/srv/myhsn-web"
+
+# --- HTTP layer: CORS / WebSocket Origin allow-list -------------------------
+# Exact origins (scheme://host[:port], no trailing slash) allowed to call
+# the API and open the sync WebSocket from a browser. Same-origin web + API
+# (the usual self-host setup behind one reverse proxy) does not need any
+# extra origin — the node accepts its own Host header automatically.
+# Add more entries if you serve the web app from another origin.
+[http]
+allowed_origins = [
+    "https://myhood.example.com",
+]
+
+# --- Everything else is optional --------------------------------------------
+# [auth], [media], [calls], [modules], [channels], [mmex] all have sane
+# defaults when omitted. See config/node.toml (the full sample) for the
+# documented defaults — e.g. [auth] registration_policy and bootstrap_admin,
+# or [calls] mode = "off" (default) to keep voice calls disabled.

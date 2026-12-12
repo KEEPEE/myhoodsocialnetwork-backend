@@ -1,0 +1,28 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 56), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Odpoveď GET /m/finance/books/{book_id}/categories/{category_id}/aggregate. Karta: „aby agregácia nedala rekurzívny dotaz“ — podstrom sa sčíta jedným indexovým dotazom po materializovanej ceste (prefixový range), nie rekurzívnym CTE.",
+  "endpoint": "GET /m/finance/books/{book_id}/categories/{category_id}/aggregate?from=YYYY-MM-DD&to=YYYY-MM-DD (hranice vrátane; prázdne = bez obmedzenia)",
+  "klice": ["category_id", "name", "kind", "path", "depth", "trashed_on", "tx_count", "tx_total", "split_count", "split_total", "total"],
+  "typy": {
+    "trashed_on": "string ISO YYYY-MM-DD alebo null — **WI 189 (aditívne):** null = uzol NIE je v koši, dátum = deň koša (D-36, WI 125). Detail uzla (tento endpoint) ho dosiaľ nevracal — chyba čítania, nie medzera zmluvy. **Agregácia sa košom nemení** (WI 125: konvencia koša v číslach je otvorená); `trashed_on` je kľúč o stave uzla, nie o sčítaní.",
+    "tx_count": "integer — priame transakcie s kategóriou v podstromu (trashed sa neratúva). **WI 448 (#5237):** noha s **živou** väzbou `fin_transfer_link` do množiny nepatrí — prevod nie je príjem ani výdavok (predikát `EXCLUDE_LIVE_TRANSFER_LEGS`, D-37); ak je väzba v koši, noha sa počíta späť.",
+    "tx_total": "integer minor units — suma priamych transakcií (D-35: i64 najmenšie jednotky, nikdy REAL)",
+    "split_count": "integer — riadky splitu s kategóriou v podstromu (split má kategóriu na RIADKU, V6). **WI 448 (#5237):** riadky splitu viazané na nohu s **živou** väzbou `fin_transfer_link` do množiny nepatria — noha odchádza z agregátu naraz so svojimi riadkami.",
+    "split_total": "integer minor units — suma riadkov splitu",
+    "total": "integer minor units — tx_total + split_total; FE kreslí jednu číselnú bunku mesačného reportu"
+  },
+  "pozor_peňažné": "Všetky sumy sú minor units (D-68/D-35). Sčítať len fin_transaction by podhodnotilo knihu so splitmi — proto sú dva zdroje zvlášť a `total` ich spája.",
+  "pozor_rekurzia": "Agregácia je jeden dotaz s prefixovým range po ceste; rekurzívny CTE sa v produkte nepoužíva a stráž `agregacia_nepouziva_rekurzivny_dotaz` to drží (EXPLAIN QUERY PLAN + zdrojová stráž).",
+  "priklad": {
+    "category_id": "11111111-1111-4111-8111-111111111111",
+    "name": "Domy",
+    "kind": "expense",
+    "path": "/11111111-1111-4111-8111-111111111111/",
+    "depth": 1,
+    "tx_count": 2,
+    "tx_total": 45000,
+    "split_count": 1,
+    "split_total": 12500,
+    "total": 57500
+  }
+}

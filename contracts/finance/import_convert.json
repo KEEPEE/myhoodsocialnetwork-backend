@@ -1,0 +1,9 @@
+{
+  "converted_ref": "<converted_ref>",
+  "detected_format": "mmb",
+  "plugin": {
+    "id": "sk.myhood.test-plugin",
+    "version": "1.0.0"
+  },
+  "warnings": []
+}

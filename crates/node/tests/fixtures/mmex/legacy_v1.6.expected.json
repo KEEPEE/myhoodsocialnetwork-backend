@@ -1,0 +1,61 @@
+{
+  "schema": "mmex-expected/1",
+  "fixture": "legacy_v1.6.mmb",
+  "source": "mmex_reports",
+  "read_from": "MMEX 1.6.4 (Ubuntu 22.04 .deb), MMEX lab host (docker mmex-lab, Xvfb + xdotool), 2026-12-02: 6 transakcii cez CSV import (Category + SubCategory); zostatok z Account View 'Stary ucet'; sucty z reportu Categories > Summary, obdobie Custom 2018 a 2019",
+  "as_of": "2019-12-31",
+  "db_version": {
+    "user_version": 18,
+    "dataversion": "3"
+  },
+  "account_balances": [
+    {
+      "account": "Stary ucet",
+      "currency": "EUR",
+      "balance_minor": 236185,
+      "scale": 100
+    }
+  ],
+  "category_totals_by_year": [
+    {
+      "category": "Bills:Rent",
+      "year": 2018,
+      "total_minor": -45000,
+      "scale": 100
+    },
+    {
+      "category": "Food:Groceries",
+      "year": 2018,
+      "total_minor": -3520,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2018,
+      "total_minor": 120000,
+      "scale": 100
+    },
+    {
+      "category": "Bills:Electricity",
+      "year": 2019,
+      "total_minor": -6015,
+      "scale": 100
+    },
+    {
+      "category": "Food:Dining out",
+      "year": 2019,
+      "total_minor": -4280,
+      "scale": 100
+    },
+    {
+      "category": "Income:Salary",
+      "year": 2019,
+      "total_minor": 125000,
+      "scale": 100
+    }
+  ],
+  "counts": {
+    "accounts": 1,
+    "transactions": 6
+  }
+}

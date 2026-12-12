@@ -1,0 +1,4 @@
+{
+  "code": "rejected",
+  "error": "invalid_type: type je len cash | checking | credit_card | loan | term_deposit | investment | asset"
+}

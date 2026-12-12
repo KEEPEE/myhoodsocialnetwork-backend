@@ -1,0 +1,18 @@
+{
+  "count": 1,
+  "items": [
+    {
+      "attachment_id": "<attachment_id>",
+      "created_at": "<created_at>",
+      "created_by": "<created_by>",
+      "media_id": "<media_id>",
+      "mime": "application/pdf",
+      "name": "faktura-alfa.pdf",
+      "size": 43,
+      "trashed_on": null,
+      "tx_id": "<tx_id>",
+      "url": "/media/<media_id>",
+      "version": 1
+    }
+  ]
+}

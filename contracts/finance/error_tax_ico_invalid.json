@@ -1,0 +1,4 @@
+{
+  "code": "tax_ico_invalid",
+  "error": "tax_ico_invalid: ico musi mat prave 8 cislic (dostali sme '<ico>')"
+}

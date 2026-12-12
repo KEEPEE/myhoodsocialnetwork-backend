@@ -1,0 +1,4 @@
+{
+  "code": "import_undo_has_dependents",
+  "error": "dávka <batch_id> nadväzuje na 1 cudziu(-ch) väzbu(-ieb) mimo dávky (transakcia <dependent_tx_id>), ktoré nevznikli v tejto dávke — undo by odtrhol polovicu; najprv odstráň tieto — celá transakcia bola vrátená (žiadne polozapísané dáta)"
+}

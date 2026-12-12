@@ -1,0 +1,135 @@
+# MYHSN-150: release smoke test for the public GitHub mirror.
+#
+# What it proves (owner supplement Jira MYHSN-150 #22729 + gate MYHSN-151
+# #22730): a published release actually works —
+#   1. the node image builds from the Dockerfile in this repo and the node
+#      answers its health endpoint (`GET /healthz` → 200 "ok"; see
+#      docs/SELF-HOST-EN.md and `docker-compose.yml`),
+#   2. the web UI is served FROM THE RELEASE WEB ZIP asset — the same
+#      artifact self-hosters download (docker-compose.yml quick start:
+#      `unzip myhood-web-*.zip -d web`, release asset of MYHSN-148).
+#
+# Trigger design:
+#   * `release: published`  — the main trigger: smoke the release that was
+#                             just published.
+#   * `workflow_dispatch`   — manual run; optional `release_tag` input
+#                             (empty = the newest release on the repo).
+#
+# Assumptions (documented on purpose):
+#   * The web zip asset is named `myhood-web-*.zip` (the glob the
+#     docker-compose.yml quick start documents). If a release has NO such
+#     asset yet (e.g. the very first release before the web build ships),
+#     the web check is SKIPPED with a loud message and the node-only smoke
+#     still runs — a missing asset is not a failure of this workflow.
+#   * The zip contains the Flutter web build either flat at the archive
+#     root or inside a single top-level directory; the step below locates
+#     `index.html` and serves that directory.
+#   * Auth: only the default `GITHUB_TOKEN` (reading assets of the same
+#     repository). No secret references, no internal addresses/hostnames.
+
+name: Release smoke
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to smoke (empty = newest release)"
+        required: false
+        default: ""
+
+jobs:
+  smoke:
+    name: compose up + node health + web from release zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve web zip asset from the release
+        id: asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.release_tag || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::warning::No release found — nothing to download; the web check will be skipped."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir -p web
+          if gh release download "$TAG" --pattern 'myhood-web-*.zip' --dir web 2>/dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            ls -la web/
+          else
+            echo "::warning::Release $TAG has no myhood-web-*.zip asset yet — web check will be skipped (node smoke still runs)."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract web zip into ./web (served by the node via [web] root)
+        if: steps.asset.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          cd web
+          for z in myhood-web-*.zip; do
+            unzip -o -q "$z" -d extracted
+          done
+          # The web build is either flat in the archive or one dir deep.
+          if [ -f extracted/index.html ]; then
+            cp -r extracted/. .
+          else
+            d=$(dirname "$(find extracted -name index.html -print -quit)")
+            test -n "$d" || { echo "no index.html in the web zip"; exit 1; }
+            cp -r "$d"/. .
+          fi
+          rm -rf extracted myhood-web-*.zip
+          test -f index.html || { echo "web root has no index.html"; exit 1; }
+          cd ..
+          ls web/ | head
+
+      - name: Prepare self-host config (from the example in this repo)
+        run: cp config/node.selfhost.example.toml config/node.selfhost.toml
+
+      - name: docker compose up (builds the node image from the Dockerfile)
+        run: docker compose up -d --build
+
+      - name: Node health check (GET /healthz on :8123)
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8123/healthz >/dev/null 2>&1; then
+              echo "node healthy (healthz 200) after ~$((i * 2))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "node did not become healthy in 90s; container logs:"
+          docker compose logs node || true
+          exit 1
+
+      - name: Web UI served from the release zip
+        if: steps.asset.outputs.found == 'true'
+        run: |
+          # The node serves [web].root with SPA fallback — GET / must return
+          # the release web build's index.html (Flutter web bootstrap).
+          body=$(curl -fsS http://127.0.0.1:8123/ | head -c 4000)
+          echo "$body" | grep -qiE "<html|flutter|<div" || {
+            echo "GET / does not look like the web build"; exit 1; }
+          echo "web UI served OK from the release zip"
+
+      - name: Web check skipped (no asset)
+        if: steps.asset.outputs.found != 'true'
+        run: |
+          echo "SKIP: no myhood-web-*.zip asset in the release — the web check was skipped."
+          echo "This is expected for a first release before the web build ships;"
+          echo "re-run this workflow (Actions -> Release smoke -> Run workflow) once"
+          echo "the asset exists."
+
+      - name: Teardown
+        if: always()
+        run: docker compose down -v || true

@@ -14,9 +14,11 @@
 //! - [`sync`]     watermark per kanál, idempotentná aplikácia (D-24)
 //! - [`storage`]  storage trait — log + meta KV (D-29)
 //! - [`wire`]     framing s verziou v hlavičke, Hello/Reject (D-24)
+//! - [`modules`]  mechanizmus modulov uzla (F17a, **D-36 / D-37 / D-38**)
 
 pub mod channel;
 pub mod identity;
+pub mod modules;
 pub mod record;
 pub mod roles;
 pub mod seq;

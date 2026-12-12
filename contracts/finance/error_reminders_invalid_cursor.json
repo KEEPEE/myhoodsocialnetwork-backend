@@ -1,0 +1,4 @@
+{
+  "code": "invalid_cursor",
+  "error": "kurzor je dvojica — before_generated_on aj before_invoice_id, alebo ani jeden"
+}

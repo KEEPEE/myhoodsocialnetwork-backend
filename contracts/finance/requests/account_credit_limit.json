@@ -1,0 +1,57 @@
+{
+  "op": "account_update",
+  "method": "PUT",
+  "path": "/m/finance/books/{book_id}/accounts/{account_id}",
+  "field": "credit_limit",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-75 (WI 54 #676), D-68 (jednotka v názve pola)",
+  "vysvetlenie": "Vstup `credit_limit` je hlavná jednotka, výstup `credit_limit_minor`. Škála sa berie z uloženej meny účtu. `expected_version` dopĺňa test.",
+  "valid": [
+    {
+      "request": {
+        "credit_limit": "500.00"
+      },
+      "stored_minor": "50000"
+    },
+    {
+      "request": {
+        "credit_limit": "0.05"
+      },
+      "stored_minor": "5"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "credit_limit": "500"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    },
+    {
+      "request": {
+        "credit_limit": "50.0"
+      },
+      "status": 400,
+      "error_code": "amount_format"
+    }
+  ],
+  "shape_invalid_poznamka": "Tvar: toto nie je desatinné číslo vôbec — odmieta ho `validate_shape` (`is_canonical_decimal`) ako 422 `rejected`. Je to samostatná vrstva od `amount_format`: 400 amount_format znamená „suma je, ale sedí zle ku škále“.",
+  "shape_invalid": [
+    {
+      "request": {
+        "credit_limit": "50."
+      },
+      "status": 422,
+      "error_code": "rejected"
+    },
+    {
+      "request": {
+        "credit_limit": "+50.00"
+      },
+      "status": 422,
+      "error_code": "rejected"
+    }
+  ]
+}

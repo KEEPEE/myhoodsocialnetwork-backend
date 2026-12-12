@@ -1,0 +1,4 @@
+{
+  "code": "account_id_format",
+  "error": "account_id filter musí byť UUID"
+}

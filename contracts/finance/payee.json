@@ -1,0 +1,34 @@
+{
+  "zdroj_rozhodnutia": "F18e rez 1 (MYHSN-80 / WI 124), D-69 (BE fixtures = zmluva, FE si ich vendoruje)",
+  "vysvetlenie": "Jedna položka slovníka príjemcov. Uzol **nemá** samostatné `GET /payees/{id}` — karta (WI 124) definovala GET/POST na zozname a PUT/DELETE na položke, preto je zmluva položky overená na položke, ktorú skutočne vráti `items[]` z výpisu. Test `fixtura_polozky_prijemcu_sedi_s_odpovedou` porovnáva kľúče živej odpovede s kľúčmi tejto fixture — FE si ju vendoruje a testuje proti nej.",
+  "endpoint": "položka items[] z GET /m/finance/books/{book_id}/payees",
+  "klice": ["payee_id", "name", "active", "created_at", "version", "uses", "ico", "dic", "ic_dph", "iban"],
+  "typy": {
+    "payee_id": "string uuid — generuje uzol pri vytváraní, klient ho nenavrhuje (D-35: ID nesie operácia, nie projekcia)",
+    "name": "string 1..200 znakov, orezaný o medzery; unikátny v knihe pre lower(name) **medzi aktívnymi** (bez ohľadu na veľkosť písmen)",
+    "active": "boolean — D-36: zrušenie je `active = false`, nikdy nie zmazanie riadku",
+    "created_at": "integer unix sekundy — dáva uzol (čas operácie), nie klient",
+    "version": "integer — rastie s každou operáciou nad príjemcom; optimistic locking cez `expected_version`",
+    "uses": "integer — počet transakcií + riadkov splitu, ktoré na príjemcu visia; UI podľa toho vie, že zrušenie nemaže minulosť",
+    "ico": "string|null — IČO protistrany, práve 8 číslic (WI 372 časť a, #5771); neplatná hodnota = 400 `tax_ico_invalid`",
+    "dic": "string|null — DIČ protistrany, 8 až 10 alfanumerických znakov bez medzier (WI 372); neplatná hodnota = 400 `tax_dic_invalid`",
+    "ic_dph": "string|null — IČ DPH: `SK` + 10 číslic, iný EU tvar = dve veľké písmená + 2..12 alfanumerických (#5771: posudzuje sa **len tvar**, žiadna online kontrola); neplatná hodnota = 400 `tax_ic_dph_invalid`",
+    "iban": "string|null — IBAN v tvare ISO 13616 bez medzier, s sediacim checksumom mod 97 (WI 372); neplatná hodnota = 400 `tax_iban_invalid`"
+  },
+  "pozor_peňažné": "Položka neobsahuje žiadny kľúč `_minor` — slovník príjemcov nie je mena (D-68).",
+  "pozor_danove_udaje": "Štyri daňové kľúče sú **voliteľné**: `null` = údaj nie je nastavený, nikdy nie prázdny reťazec (D-64 a #5771 — prázdne sa netlačí a nikdy sa nedopĺňa údajom druhej strany). `PUT` s `null` údaj **vymaže**, absencia kľúča ho necháva nedotknutý, `\"\"` je neplatná hodnota a nie vymazanie. Faktúra tieto hodnoty **nekopíruje živej odpovedi**: jej `counterparty_ico/dic/ic_dph/iban` sú snímka z časa vystavenia a zmena príjemcu ich neprepíše (#5772).",
+  "pozor_created_by": "Položka zámerne neobsahuje `created_by` — karta ho nedefinuje, výpis ho nepotrebuje a brána ho nečíta. Stĺpec, ktorý nič nečíta a ktorý sa zároveň hashuje v kontrolnom súčte knihy, by bol premenná bez správcu.",
+  "pozor_trash": "Zrušený príjemca nie je v defaultnom výpise; vráti ho `?include_inactive=1` a vtedy je `active = false`. `DELETE /payees/{p}` je `payee_trash` = `active = false`, nikdy nie zmazanie (D-36).",
+  "priklad": {
+    "payee_id": "6f0e8400-e29b-41d4-a716-446655440002",
+    "name": "Coffeina s.r.o.",
+    "active": true,
+    "created_at": 1764000000,
+    "version": 1,
+    "uses": 3,
+    "ico": "44047771",
+    "dic": "2020440477",
+    "ic_dph": "SK2020440477",
+    "iban": "SK8411000000099700000006"
+  }
+}

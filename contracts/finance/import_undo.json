@@ -1,0 +1,28 @@
+{
+  "batch": "<batch_id>",
+  "book_id": "<book_id>",
+  "compensated": 5,
+  "skipped_already_applied": 0,
+  "targets": [
+    {
+      "target_id": "<tx_id>",
+      "target_type": "txn_create"
+    },
+    {
+      "target_id": "<tx_id_2>",
+      "target_type": "txn_create"
+    },
+    {
+      "target_id": "<account_id>",
+      "target_type": "account_create"
+    },
+    {
+      "target_id": "<payee_id>",
+      "target_type": "payee_create"
+    },
+    {
+      "target_id": "<category_id>",
+      "target_type": "category_create"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "already_exists": true,
+  "archive_id": "sched-2026-12-01",
+  "book_id": "<book_id>",
+  "created": false,
+  "deleted": [],
+  "reference": "2026-12-01",
+  "retention": {
+    "keep_daily": 0,
+    "keep_weekly": 0
+  }
+}

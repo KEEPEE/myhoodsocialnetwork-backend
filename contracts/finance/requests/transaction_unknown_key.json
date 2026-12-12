@@ -1,0 +1,57 @@
+{
+  "op": "txn_create",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/transactions",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "WI 149; nález N3 z review BE !64; D-64 (tiché prehltnutie je lživosť), D-37 (jedna tvarová validácia pre WS aj REST), D-69, D-74",
+  "vysvetlenie": "Neznámy kľúč v tele sa nesmie ticho ignorovať. Pred WI 149 bol tento príklad **201 Created**: serde zahodil `amounte` a uzol uložil transakciu so sumou z `amount` bez jediného varovania — klient s preklepom v kľúči dostal potvrdenie, že niečo vytvoril, a nikdy nezistil, že pole, o ktorom si myslel, že posiela, nikam nešlo. Od WI 149 je to 422 so strojovým kódom `unknown_field` (D-68/D-75: klient sa rozhoduje podľa kódu, nie podľa textu). Kľúč nie je 409: neznámy kľúč nie je konflikt so stavom knihy, je to dopyt, ktorému nerozumieme.",
+  "pozor": "Táto fixtúra netestuje tvar sumy — preto je `invalid` prázdne; peňažné tvary kryje `transaction_amount.json`. Prázdne `invalid` je zámerne a nie zabudnuté: miešať dve veci v jednej fixtúre by rozmaznilo, ktorý strážca vlastne zlyhal. Kľúče `account_id` a `date` dopĺňa test sám (povinné polia), aby príklad nespadol na `missing field` a nie na neznámy kľúč.",
+  "valid": [
+    {
+      "request": {
+        "amount": "10.00",
+        "note": "všetky kľúče prepísané bez preklepu"
+      },
+      "stored_minor": "1000"
+    },
+    {
+      "request": {
+        "amount": "-2.50",
+        "status": "reconciled"
+      },
+      "stored_minor": "-250"
+    }
+  ],
+  "invalid": [],
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "10.00",
+        "amounte": "99.00"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "presne ten príklad, ktorý bol pred WI 149 tichý: preklep v peňažnom kľúči. Uzol by inak vytvoril transakciu a vrátil 201."
+    },
+    {
+      "request": {
+        "amount": "10.00",
+        "categoryid": "010e8400-e29b-41d4-a716-446655440001"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "preklep bez podčiarknika — kľúč, ktorý sa podoba na platný, je najčastejší a najhoršie odhaliteľný"
+    },
+    {
+      "request": {
+        "amount": "10.00",
+        "tx_id": "030e8400-e29b-41d4-a716-446655440003"
+      },
+      "status": 422,
+      "error_code": "unknown_field",
+      "dôvod": "`tx_id` je platný kľúč `data` pre WS (klient si id nesie sám), ale REST ho nemá: id transakcie generuje uzol a vráti ho v `ack.tx_id`. Pred WI 149 bol na RESTe tichý no-op — klient si myslel, že id nastavil."
+    }
+  ]
+}

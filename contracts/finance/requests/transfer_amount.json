@@ -1,0 +1,110 @@
+{
+  "op": "txn_transfer",
+  "method": "POST",
+  "path": "/m/finance/books/{book_id}/transfers",
+  "field": "amount",
+  "currency": "EUR",
+  "currency_scale": 2,
+  "zdroj_rozhodnutia": "D-75 (kanonický tvar sumy), D-74 (request fixtures overené skutočným handlerom), WI 123 N4 z review BE !64",
+  "vysvetlenie": "Suma prevodu je peňažný vstup rovnako ako suma transakcie. Brána volá `check_amount_canonical` a `check_amount_scale` voči škále zdroja AJ cieľa (`accounts.rs`), ale doteraz to nemalo žiadnu fixtúru — teda ani dôkaz, ani zmluvu pre FE. Bez strážcu by „1000“ znamenalo 100 000 €.",
+  "pozor_dve_nohy": "`stored_minor` je hodnota **cieľovej** nohy. Zdrojová noha je jej záporná hodnota (D-35: peniaze sa nikdy nezapočítavajú dvakrát). Test overuje obe strany, nie len tú, ktorú píše fixtúra.",
+  "pozor_telo": "Telo `POST /transfers` má `deny_unknown_fields` a pole `expected_version` NEMÁ — prevod zakladá nové riadky (`tx_id_from`/`tx_id_to` generuje uzol), nemení existujúci. Odmietnutie neznámeho kľúča má od WI 162 vlastnú fixtúru `transfer_unknown_key.json`: je to **422** so strojovým kódom `unknown_field`. (Pred WI 162 tu stálo, že je to „400 z HTTP vrstvy a nie je JSON“ — zmeraná skutočnosť bola 422 a plain text bez kľúča `code`; D-74 zakazuje, aby poznámka tvrdila niečo, čo kód nerobí, preto je prepísaná.) Táto fixtúra obsahuje len to, čo uzol odpovie kódom a statusom na poli `amount`.",
+  "valid": [
+    {
+      "request": {
+        "amount": "25.00"
+      },
+      "stored_minor": "2500"
+    },
+    {
+      "request": {
+        "amount": "0.05"
+      },
+      "stored_minor": "5"
+    },
+    {
+      "request": {
+        "amount": "-2.50"
+      },
+      "stored_minor": "-250",
+      "dôvod": "uzol zápornú sumu prevodu pripúšťa — nohy len vymenia znamienko; dokumentujeme skutočné správanie, nie želanie"
+    }
+  ],
+  "invalid": [
+    {
+      "request": {
+        "amount": "1000"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "stonásobná jednotková chyba z FE !41 musí byť hlasná aj pri prevode"
+    },
+    {
+      "request": {
+        "amount": "10"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "celé číslo bez desatinných miest"
+    },
+    {
+      "request": {
+        "amount": "10.5"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "jedno miesto namiesto dvoch"
+    },
+    {
+      "request": {
+        "amount": "10.005"
+      },
+      "status": 400,
+      "error_code": "amount_format",
+      "dôvod": "tri miesta — uzol nezaokrúhľuje"
+    },
+    {
+      "request": {
+        "amount": "9223372036854775808.00"
+      },
+      "status": 400,
+      "error_code": "currency_scale",
+      "dôvod": "tvar sedí, ale suma v najmenších jednotkách nevlezie do i64 (D-35); rozsah sa kontroluje voči škále zdroja AJ cieľa"
+    }
+  ],
+  "shape_invalid_poznamka": "Druhá vrstva: toto nie je desatinné číslo vôbec — odmieta ho `parse_op` (`is_canonical_decimal`) ako 422 `rejected`. Hranica voči `amount_format` je súčasťou zmluvy (D-75): 400 znamená „suma je, ale sedí zle ku škále“.",
+  "shape_invalid": [
+    {
+      "request": {
+        "amount": "1e3"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "exponent nie je desatinné číslo"
+    },
+    {
+      "request": {
+        "amount": "12."
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "prázdna desatinná časť"
+    },
+    {
+      "request": {
+        "amount": "010.00"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "vedúca nula nie je kanonický tvar"
+    },
+    {
+      "request": {
+        "amount": "1,00"
+      },
+      "status": 422,
+      "error_code": "rejected",
+      "dôvod": "desatinná čiarka"
+    }
+  ]
+}

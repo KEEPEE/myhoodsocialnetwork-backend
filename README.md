@@ -4,12 +4,13 @@ Rust workspace pre backend P2P sociálnej siete pre malé komunity. Používatel
 si držia vlastné uzly (serverové programy, D-31); Flutter apka sa pripája cez
 WSS. Tento repozitár obsahuje **jadro bez I/O** a **binárku uzla**.
 
-Stav: **B2–B7 hotové** (mazanie D-30, médiá D-33) **plus** funkčné celky
-**F10** (skupinové hovory cez LiveKit SFU + moderátorský kick), **F12d**
-(CORS pre webové originy + kontrola `Origin` pri WS) a **F14** (rolový systém
-účtov a skupinové role kanálov). Detail každého celku je v sekcích nižšie.
-`cargo test --workspace` → **246 passed / 0 failed / 2 ignored** (2026-11-18,
-rustc 1.100.0).
+Stav: **B2–B5 hotové + B5.1 + B7** (MYHSN-4…7, MYHSN-19, MYHSN-9) — obálka
+záznamu podľa D-25 so skutočnými podpismi, SQLite úloža, kanály, alokátor
+poradia, epochy pri obnove zo zálohy, účty a device keys s Argon2id loginom,
+WS sync (Hello/HelloAck/Reject, watermark catch-up, idempotentný append, push),
+`GET /members`, WS logging a **pominuteľné médiá** (`POST/GET /media`, kvóty a
+TTL podľa D-33). `cargo test --workspace` → **106 passed / 0 failed**.
+Ďalej: B6 mazanie (tombstone/hide/erase, MYHSN-8).
 
 ## Štruktúra
 
@@ -52,13 +53,12 @@ crates/node/          # binárka uzla (myhsn-node): axum REST + WS sync
 
 ## Build, spustenie, testovanie
 
-Rust toolchain (`rust-version = 1.85`, testované z rustc 1.100.0):
+Rust toolchain (nainštalovaný v vývojový kontajneri, rustc 1.99.1):
 
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --workspace        # build (kód bez varovaní; 2 varovania z manifestu:
-cargo test  --workspace        #                            unused deps axum-server, tokio-tungstenite)
-                             # 246 testov: 62 core + 164 node unit + 9 CORS + 11 WS integrné
+cargo build --workspace        # build (nulové varovania, aj --all-targets)
+cargo test  --workspace        # 97 testov: 51 core + 41 node + 5 WS integrné
 cargo run -p node              # spustenie uzla (hladá config/node.toml v CWD)
 ```
 
@@ -191,12 +191,12 @@ seq 1 nie je tá istá pozícia ako epocha 0 seq 1, takže chýba, nie je v
 nezshode.
 
 REST (kanály a info o uzle — autentizácia prišla v B4, vid' nižšie;
-`POST /channels` zostáva admin operácia bez prihlásenia):
+**MYHSN-118:** legacy `POST /channels` už **nie je** operácia bez prihlásenia):
 
 | koncovka | význam |
 |---|---|
 | `GET /channels` | zoznam kanálov — **soľ sa nevracia** (D-25) |
-| `POST /channels` | vytvor `{name, kind}`; duplicitný názov → 409, zlý druh → 400 |
+| `POST /channels` | vytvor `{name, kind}`; duplicitný názov → 409, zlý druh → 400. **MYHSN-118 (variant B):** Bearer je povinný (inak 401 `auth_required`); legacy kanál ďalej vyžaduje server admina alebo moderátora s bitom `MANAGE_CHANNELS` (inak 403 `insufficient_perms`). Tvar `{"group": true}` je súkromná konverzácia (DM) — ten smie vytvoriť hociktorý prihlásený aktívny účet, brána na neho zámerne neplatí |
 | `GET /node/info` | `node_id`, `proto_version`, `node_epoch`, epochy a `next_seq` per kanál |
 
 ## B4 (MYHSN-6) — účty, device keys, login (D-26)
@@ -536,17 +536,14 @@ makier (napr. `#[tokio::main]` emituje `::core::future::…`).
 
 ## Testy
 
-`cargo test --workspace` → **246 passed / 0 failed / 2 ignored**
-(baseline pred B2 bolo 12, pred B4/B5 61, pred B5.1 95, pred B7 97, pred B6 106,
-pred F14a 126 — namerané 2026-11-18 s rustc 1.100.0):
+`cargo test --workspace` → **126 passed / 0 failed / 1 ignored**
+(baseline pred B2 bolo 12, pred B4/B5 61, pred B5.1 95, pred B7 97, pred B6 106):
 
 | crate | testy | čo kryjú |
 |---|---|---|
-| `core` | 62 (+1 ignored dump) | golden vektory G1–G7, deterministickosť CBOR (rovnaká obálka → rovnaké bajty), podpis overí **len** kľúč autora, zmena bajtu v tele rozbije hash aj podpis, slepý hash bez soli nezistí obsah, tombstone/hide/erase (D-30), odmietnutie neznámych verzií a tagov, alokátor seq 1-2-3, obnova epochy, reconciliation (missing/mismatched/extra/stale_epoch), **B4** Account/DeviceKey (Argon2 hash nie je heslo, aktívny-do-revokácie, dva kľúče overia), **B5 wire** framing: Hello s watermarkami + legacy 3-polové Hello, HelloAck epochy, Reject kódy, Ack, odmietnutie krátkych polí, **B7** `ChatMsg` s mediom: roundtrip arity 6 + **spätná kompatibilita** (text = arity 2, prefix `0x82 0x02`, staré telo → `media: None`), **B6** erase payload arity 4 + **zpätná kompatibilita** (staré 3-polové telo → `target_kind = Post`, cudzí kód druhu → chyba), `erased()` podľa D-30 (obsah preč, dôvod, NIL slepý hash aj podpis, cieľ = hash záznamu) |
-| `node` (unit) | 164 (+1 ignored) | schéma **v3** + WAL + **migrácia z v1 s dátami**, append → range, idempotentný append, kolízia pozície, meta KV, perzistencia operačného kľúča a `node_id`, kanály, **B3a/b/c** seq/epochy/reconciliation, REST handlery, **B4** Argon2id roundtrip + parametre v PHC, soľ náhodná, token hash stabilný, účty/duplicitné meno 409, dva device kľúče + revokácia, session tokeny hashované s expiráciou, `client_hash` idempotentný insert, register/login/devices handlery (401 zlé heslo, 409 duplicitné meno, atest bez tokena 401), **B5.1** `GET /members`: 2 účty → obaja, 2. zariadenie → 2 záznamy, **revokovaný kľúč zmizne**, prázdny uzol → prázdne pole, **B7 media** (`media.rs`, router cez `tower::oneshot`): roundtrip upload→download so zhodným BLAKE3 hashom a bajtmi, `413` nad `max_upload_bytes`, `507` pri kvote účtu, **expirácia → `404` a zmazaný súbor** (lazy cleanup), `401` bez relácie, `404` neznáme id, konfigurácia `[media]` (defaulty pri absencii sekcie, `dir` override), **B6 mazanie** `deletion::evaluate` (vlastný autor ✓, cudzí ✗, neznámy cieľ, krížový kanál, klamanie o druhu cieľa, dvojitý erase cez starý aj nový hash), `visible_range` (tombstone zmizne z pohľadu ale nie zo surového logu, hide len pre jeho autora, erase akcia sa neopakuje), **erase fyzicky vymení bajty** — priamy SQL na `raw`/`author`/`blind_hash`/pozíciu, dôvod ostáva, duplikát mazacieho záznamu idempotentný, `GET /records/{hash}` obsah + 404 po erase, `GET /channels/{id}/records` s tombstone a per-reader hide |
-| `node` (integrné `tests/ws_sync.rs`) | 11 | **skutočný server + 2 WS klienti**: (a) A appendne → B push do 2 s so zhodným finálnym hashom a overiteľnou pečiatkou voči `node_id`, (b) offline klient s watermarkom dostane **presne chýbajúce** (2,3,4) a potom ticho, (c) duplicitný append → identický `Ack`, v logu 1 záznam, (d) `Hello` proto 5..9 → `Reject` kód 1, (e) **revokovaný kľúč → `Reject` kód 3** (pred revokáciou ten istý prešiel), neznámy kľúč taktiež, **B6** tombstone zmizne príspevok z dobehnutia a klient nad cieľom dostane tombstone, **cudzí tombstone → `Reject` bez alokácie `node_seq`** (ďalší záznam má seq 3), duplicitný tombstone → `Ack` bez nového radu, erase zmizne obsah a ponechá dôvod (merané pred/after na bajtoch z úložne), klient nad cieľom dostane **akciu** erase s hashom zo svojej cache, hide akceptovaný od kohokoľvek a v pohľade filtrovaný len pre jeho autora |
-
-| `node` (integrné `tests/cors_http.rs`) | 9 | **skutočný HTTP router**: preflight `OPTIONS` s `authorization, content-type` → ACAO presného povoleného originu, cudzí origin **bez** ACAO, 404 aj 401 s ACAO (aby prehliadač nenahlásil CORS namiesto skutočného stavu), WS handshake `Origin` 101/101/101/403 (povolený / chýba / vlastný host / cudzí) a dôkaz, že `[http]` z TOML sa skutočne číta (explicitný zoznam nahradí defaulty) |
+| `core` | 53 (+1 ignored dump) | golden vektory G1–G7, deterministickosť CBOR (rovnaká obálka → rovnaké bajty), podpis overí **len** kľúč autora, zmena bajtu v tele rozbije hash aj podpis, slepý hash bez soli nezistí obsah, tombstone/hide/erase (D-30), odmietnutie neznámych verzií a tagov, alokátor seq 1-2-3, obnova epochy, reconciliation (missing/mismatched/extra/stale_epoch), **B4** Account/DeviceKey (Argon2 hash nie je heslo, aktívny-do-revokácie, dva kľúče overia), **B5 wire** framing: Hello s watermarkami + legacy 3-polové Hello, HelloAck epochy, Reject kódy, Ack, odmietnutie krátkych polí, **B7** `ChatMsg` s mediom: roundtrip arity 6 + **spätná kompatibilita** (text = arity 2, prefix `0x82 0x02`, staré telo → `media: None`), **B6** erase payload arity 4 + **zpätná kompatibilita** (staré 3-polové telo → `target_kind = Post`, cudzí kód druhu → chyba), `erased()` podľa D-30 (obsah preč, dôvod, NIL slepý hash aj podpis, cieľ = hash záznamu) |
+| `node` (unit) | 65 | schéma **v3** + WAL + **migrácia z v1 s dátami**, append → range, idempotentný append, kolízia pozície, meta KV, perzistencia operačného kľúča a `node_id`, kanály, **B3a/b/c** seq/epochy/reconciliation, REST handlery, **B4** Argon2id roundtrip + parametre v PHC, soľ náhodná, token hash stabilný, účty/duplicitné meno 409, dva device kľúče + revokácia, session tokeny hashované s expiráciou, `client_hash` idempotentný insert, register/login/devices handlery (401 zlé heslo, 409 duplicitné meno, atest bez tokena 401), **B5.1** `GET /members`: 2 účty → obaja, 2. zariadenie → 2 záznamy, **revokovaný kľúč zmizne**, prázdny uzol → prázdne pole, **B7 media** (`media.rs`, router cez `tower::oneshot`): roundtrip upload→download so zhodným BLAKE3 hashom a bajtmi, `413` nad `max_upload_bytes`, `507` pri kvote účtu, **expirácia → `404` a zmazaný súbor** (lazy cleanup), `401` bez relácie, `404` neznáme id, konfigurácia `[media]` (defaulty pri absencii sekcie, `dir` override), **B6 mazanie** `deletion::evaluate` (vlastný autor ✓, cudzí ✗, neznámy cieľ, krížový kanál, klamanie o druhu cieľa, dvojitý erase cez starý aj nový hash), `visible_range` (tombstone zmizne z pohľadu ale nie zo surového logu, hide len pre jeho autora, erase akcia sa neopakuje), **erase fyzicky vymení bajty** — priamy SQL na `raw`/`author`/`blind_hash`/pozíciu, dôvod ostáva, duplikát mazacieho záznamu idempotentný, `GET /records/{hash}` obsah + 404 po erase, `GET /channels/{id}/records` s tombstone a per-reader hide |
+| `node` (integrné `tests/ws_sync.rs`) | 8 | **skutočný server + 2 WS klienti**: (a) A appendne → B push do 2 s so zhodným finálnym hashom a overiteľnou pečiatkou voči `node_id`, (b) offline klient s watermarkom dostane **presne chýbajúce** (2,3,4) a potom ticho, (c) duplicitný append → identický `Ack`, v logu 1 záznam, (d) `Hello` proto 5..9 → `Reject` kód 1, (e) **revokovaný kľúč → `Reject` kód 3** (pred revokáciou ten istý prešiel), neznámy kľúč taktiež, **B6** tombstone zmizne príspevok z dobehnutia a klient nad cieľom dostane tombstone, **cudzí tombstone → `Reject` bez alokácie `node_seq`** (ďalší záznam má seq 3), duplicitný tombstone → `Ack` bez nového radu, erase zmizne obsah a ponechá dôvod (merané pred/after na bajtoch z úložne), klient nad cieľom dostane **akciu** erase s hashom zo svojej cache, hide akceptovaný od kohokoľvek a v pohľade filtrovaný len pre jeho autora |
 
 Ignorovaný test `dump_golden_vectors` netestuje — vypisuje hodnoty pre
 revíziu a nezávislé overenie.
@@ -568,7 +565,7 @@ revíziu a nezávislé overenie.
   (naplánovaný erase) — detaily v sekcii **B6** vyššie
 - **B7** ✅ kvóty/retention (D-33): `POST/GET /media`, pominuteľné bloby
   mimo logu s TTL, per-účet kvóty, TOML `[media]`, lazy cleanup (MYHSN-9)
-- **I1** build a deploy na pilotný uzol (port 8123) (healthz už existuje)
+- **I1** build a deploy na pilote:8123 (healthz už existuje)
 
 ## Pravidlá
 
@@ -655,8 +652,8 @@ Integrný test so skutočnou binárkou (sieť, porty 7880–7882):
 
 ## Webový klient: CORS a kontrola `Origin` (F12d, MYHSN-47)
 
-Webová apka (F12) beží na inej adrese než uzol — `http://192.0.2.10:8080`
-proti `http://192.0.2.20:8123` — teda **cross-origin**. Bez CORS
+Webová apka (F12) beží na inej adrese než uzol (webový origin vs. origin
+uzla) — teda **cross-origin**. Bez CORS
 hlavičky prehliadač zahodí každú odpoveď (`ERR_FAILED`), hoci uzol odpovedal
 200. Sekcia `[http]` v `node.toml` je **voliteľná**: bez nej platia
 defaulty z `cors::default_allowed_origins` (dva pilotné webové originy +
@@ -664,7 +661,7 @@ tri dočasné dev-only, ktoré sa majú s TLS/doménou vymazať).
 
 ```toml
 [http]
-allowed_origins = ["http://192.0.2.10:8080", "http://web.example.com:8080"]
+allowed_origins = ["http://web.example.com:8080", "https://myhood.example.com"]
 ```
 
 `allowed_origins` sú **presné** reťazce originu (`scheme://host:port`, bez
@@ -702,6 +699,74 @@ Testy: unit v `cors.rs` (TOML spätná kompatibilita, normalizácia, matica
 `Origin`), integrné v `tests/cors_http.rs` (preflight s `authorization,
 content-type` → ACAO presného originu, cudzí origin bez ACAO, 404/401 s
 ACAO, WS 101/101/101/403, a dôkaz, že `[http]` sa skutočne číta).
+
+## Statické servírovanie web apky na jednom origine (`[web]`, MYHSN-147)
+
+Kým web apka (F12f) beží na inej adrese než uzol, prehliadač pri každom
+volaní potrebuje CORS. Sekcia `[web]` v `node.toml` je **voliteľná** a jej
+absencia znamená servírovanie **vypnuté** — správanie uzla je potom bajt za
+bajtom rovnaké ako predtým (`GET /` ostáva textový info o uzle, žiadne
+statické súbory, žiadny fallback). Keď operátor/CI zapíše preložený Flutter
+web build (`flutter build web` → obsah `build/web`) do adresára a odkomentuje
+sekciu, web apka aj API bežia na **jednom origine** a pre web apku CORS
+odpadá (hlavičky `[http]` ostávajú pre cross-origin klientov — natívnu apku
+sa nič nemení).
+
+```toml
+[web]
+root = "/srv/myhood/web"   # POVINNÝ kľúč — adresár s buildom (index.html, assets/, …)
+mount = "/"                # VOLITEĽNÝ — cesta, pod ktorou apka beží (default /)
+```
+
+`[web]` bez `root` je chyba konfigurácie (exit 78, MYHSN-124), nie tiché
+vypnutie — vypnutie sa zadáva absenciou celej sekcie.
+
+Správanie pri zapnutej sekcii (vrstva `node::web`, `WebStatic`):
+
+1. **API má prednosť** — servírovanie je `fallback_service` routera, teda
+   chytá LEN cesty, ktorým nezodpovedá žiadna explicitná ruta
+   (`/healthz`, REST API, `/m/...`, `/ws`, `/media/...`, `/calls/...`,
+   `/plugins`). Prednosť je zaručená štruktúrou routovania, nie poradím
+   vrstiev; `CorsLayer` ostáva posledná `.layer()` ako vždy.
+2. **SPA fallback** — cesta bez reálneho súboru (deep-link / refresh
+   client-side routing) dostane `index.html`, aby Flutter routing
+   fungoval.
+3. **Cache hlavičky** — rozhoduje **meno súboru** (nie „asset vs. index“):
+   - `index.html` (aj SPA fallback) a **stabilné mená** → `Cache-Control:
+     no-cache`. Prehliadač revaliduje cez `Last-Modified`, ktoré posiela
+     `ServeDir`/`ServeFile` (lacné 304), takže po debute novej verzie apky
+     sa nový build dostane k všetkým bez čakania na vypršanie cache.
+   - `Cache-Control: public, max-age=31536000, immutable` (rok) dostáva
+     **LEN súbor s content-hashom v mene** (`name-<hash>.ext`, kde `<hash>`
+     má ≥ 6 znakov `[A-Za-z0-9]` — aspoň jednu číslicu — tesne pred
+     príponou). Tie sú per-build nemenné.
+   - Štandardný `flutter build web` výstup (`main.dart.js`,
+     `flutter_bootstrap.js`, `assets/AssetManifest.bin.json`,
+     `assets/FontManifest.json`, `fonts/…`, `icons/…`, `favicon.png`,
+     `manifest.json`, `version.json`, `service_worker.js`) **hash v menách
+     nemá**, takže ide všetko cez revalidáciu. (BLOCKER #5600 na !330:
+     immutable na stabilných menách by po debute na rok zamklo klientov na
+     starej apke.)
+4. **Bezpečnosť** — z `root` sa nedá uniknúť: segment `..` (aj
+   percent-kódovaný `%2e%2e`), spätné lomítko v ceste a neplatný `%`
+   escape sa odmietnu 404 skôr, než sa siahne po súbore. `ServeDir`
+   (tower-http, feature `fs`) blokádu má tiež, ale vrstva ju overuje už
+   pred ním — inak by traversal dopyt prešiel ako „neznáma cesta“ cez
+   SPA fallback (200 s `index.html`) namiesto 404.
+
+Implementačná poznámka: `ServeDir`/`ServeFile` vracajú odpoveď s
+`UnsyncBoxBody`, ktorú axum 0.8 nedokáže prijať ako response handlera
+napriamo, preto `WebStatic` mostíkuje telo na `axum::body::Body` a dopĺňa
+`Cache-Control` podľa cache triedy cesty (`cache_control_for`): index /
+stabilné meno → no-cache, content-hashované meno → immutable.
+
+Testy: unit v `config.rs` (absencia = vypnuté, hodnoty, preklep/chýbajúci
+`root` = 78) a `web.rs` (percent-dekód, traversal detekcia, cache
+rozhodnutie — stabilné mená no-cache vs. content-hash immutable), integrné v
+`tests/web_serving.rs` (koreň → index.html no-cache, stabilný asset s bajtmi
++ no-cache, content-hashovaný asset immutable, SPA fallback, prednosť API,
+traversal 404 s markerom mimo koreňa, vypnuté `[web]` = pôvodné správanie,
+mount `/app`).
 
 ## Role a registrácia (F14a, MYHSN-56)
 
@@ -759,15 +824,6 @@ posledného admina, audit v logu), `api.rs` (matica politík a kódov chýb,
 grant/revoke, viditeľnosť pozvánok), integrný `tests/ws_sync.rs`
 (gating starý vs. roles klient + `RoleUpdate` push po REST grante).
 
-## Interné odkazy v kóde a dokumentácii
-
-- `MYHSN-##` sú **interné čísla úloh** nášho trackeru (Jira). Nie sú verejne čitateľné —
-  prezrádzajú len to, ktorá funkcia čo riešila; text úlohy dostupný na vyžiadanie.
-- `D-xx` (napr. D-25, D-30, D-31) a „doc NNNN" sú odkazy na **interné záznamy
-  rozhodnutí (ADR)**, ktoré zverejnené nie sú. Kód ich cituje preto, aby odôvodnil,
-  prečo niečo robí práve tak — správanie sa dá odvodiť z testov.
-- `F2`, `F10a`, `F12d`, `F14a` … sú označenia **funkčných celkov** z nášho plánu.
-
 ## Licencia
 
 **Backend je pod licenciou [FSL 1.1](https://fsl.software/) — Functional Source
@@ -794,5 +850,5 @@ Apache-2.0 on its second anniversary.
   zatiaľ v repozitári nie je — pripravujeme ho v úlohe F16c. Všetky priame
   závislosti sú permisívne (MIT / Apache-2.0 / BSD / ISC / BlueOak / public
   domain), takže s FSL sú kompatibilné.
-- `/myhsn-node` crate-y z tohto workspace **neverejňujeme** na crates.io
+- Crate-y `core` a `node` z tohto workspace **neverejňujeme** na crates.io
   (`publish = false`); distribúcia je zo zdrojákov alebo binárky uzla.

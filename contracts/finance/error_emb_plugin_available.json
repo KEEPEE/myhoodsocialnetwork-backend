@@ -1,0 +1,7 @@
+{
+  "code": "emb_plugin_available",
+  "data": {
+    "plugin_id": "sk.myhood.emb-conv-fixture"
+  },
+  "error": ".emb vie tento uzol previesť zapnutý doplnok `sk.myhood.emb-conv-fixture` — zavolajte import/convert s heslom"
+}

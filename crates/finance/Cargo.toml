@@ -1,0 +1,23 @@
+[package]
+name = "finance"
+description = "MyHoodSocialNetwork — čistý číselný model mien a kurzov (D-35): i64 v najmenších jednotkách, rust_decimal kurzy, jediná zaokrúhľovacia funkcia. Bez I/O, bez axumu, bez rusqlite."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# MYHSN-77 / F18b. Crate je zámerne sans-IO a bez serializácie:
+# REST/WS endpointy a `fin_*` tabuľky sú náležitosť F18a (item 52),
+# ktoré tento crate len zavolá. Žiadny f32/f64 — D-35.
+[dependencies]
+# D-35: kurzy a ceny = rust_decimal, v SQLite kanonický TEXT, nikdy REAL.
+# default-features = false: bez serde v grafe — serializáciu robí F18a,
+# tento crate ju nepotrebuje a nechceme zbytočné balíky v licenčnom grafe.
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# Property testy zaokrúhľovania (povinné v znení úlohy MYHSN-77).
+proptest = "1"
+# dec! macro pre čitateľné presné konštanty v testoch (len dev, nie produkcia).
+rust_decimal_macros = "1"

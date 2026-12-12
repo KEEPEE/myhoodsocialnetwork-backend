@@ -138,6 +138,24 @@ pub enum RecordKind {
     TransferChannelOwner = 11,
     // Kind 12 je rezervovaný pre budúci `SetChannelMute` (F14d) — pridávať
     // len po dohode, číslo sa už nesmie voľne použiť.
+    /// **F17a (MYHSN-71, D-36):** audit zmeny stavu modulu (enable /
+    /// disable / purge). Píše ho **uzol** do systémového kanála (rovnaký
+    /// vzor ako audity rolí — `store::apply_module_change`); externý
+    /// klient doň nesmie siahať. `[13, module_id, action, by, by_device]`
+    /// (arity 5).
+    ModuleChange = 13,
+    /// **F17a (MYHSN-71):** záznam fiktívneho modulu `hello` — prvý druh,
+    /// ktorého platnosť závisí od stavu modulu na uzle (D-37). Kóduje sa
+    /// ako `[14, label, qty]` (arity 3).
+    HelloItem = 14,
+    /// **F18a (MYHSN-76, D-35):** operácia modulu Financie (`fin.op`).
+    /// Kóduje sa ako `[15, op]` (arity 2), kde `op` je **kanonický JSON
+    /// text** operácie — jadro ho prenáša ako reťazec a sémantiku pozná len
+    /// modul (rovnaký vzor ako `hello`: pravidlá pozná modul, nie uzol).
+    /// Platí len v kanáli druhu `ledger` a len keď je modul `finance`
+    /// zapnutý (D-36/D-37); do iného kanála ho uzol odmietne pred
+    /// `alloc_seq`.
+    FinOp = 15,
 }
 
 impl RecordKind {
@@ -159,6 +177,9 @@ impl RecordKind {
             9 => Some(RecordKind::GrantChannelRole),
             10 => Some(RecordKind::RevokeChannelRole),
             11 => Some(RecordKind::TransferChannelOwner),
+            13 => Some(RecordKind::ModuleChange),
+            14 => Some(RecordKind::HelloItem),
+            15 => Some(RecordKind::FinOp),
             _ => None,
         }
     }
@@ -335,6 +356,44 @@ pub enum Payload {
         by: [u8; 32],
         by_device: [u8; 32],
     },
+    /// **F17a (MYHSN-71, D-36):** audit zmeny stavu modulu. `action` je
+    /// `enable` | `disable` | `purge` | `limits`; `module` je id modulu
+    /// (`"hello"`).
+    ///
+    /// **MYHSN-72 (admin endpoint limitov):** `detail` je voliteľný JSON
+    /// reťazec s **predtým/potom** zmeny. Pri `action = "limits"` ho uzol
+    /// píše vždy — audit bez diffu by nedokázal odpovedať „kto zdvihol
+    /// `max_items`, z akej hodnoty a na akú“. Je to reťazec, nie štruktúra,
+    /// zámerne: jadro je sans-IO (D-29) a **nepozná kľúče limitov**
+    /// jednotlivých modulov (D-38) — tvar diffu definuje uzol, jadro ho len
+    /// deterministicky prenáša.
+    ///
+    /// Kódovanie: arita **5** = bez `detail` (záznamy F17a: `enable` /
+    /// `disable` / `purge`), arita **6** = s `detail`. Dekodér pripúšťa
+    /// oboje — rovnaký vzor ako `ChatMsg` (2/6, D-33) a `Erase` (3/4, B6).
+    /// Staré záznamy tak zostávajú čitateľné **bez migrácie schémy**
+    /// (`SCHEMA_VERSION` sa nedotýka, D-38) a nové záznamy bez `detail`
+    /// majú bajtový podpis úplne rovnaký ako F17a.
+    ModuleChange {
+        module: String,
+        action: String,
+        by: [u8; 32],
+        by_device: [u8; 32],
+        detail: Option<String>,
+    },
+    /// **F17a (MYHSN-71):** položka fiktívneho modulu `hello` (dôkaz, že
+    /// uzol vie platiť druh, ktorý patrí modulu, a odmietnuť ho, keď je
+    /// modul vypnutý — D-37).
+    HelloItem {
+        label: String,
+        qty: u64,
+    },
+    /// **F18a (MYHSN-76, D-35):** operácia modulu Financie (`fin.op`).
+    /// `op` je kanonický JSON text operácie — jadro ho neparse (sémantiku
+    /// pozná len modul, D-37); `[15, op]` (arity 2).
+    FinOp {
+        op: String,
+    },
 }
 
 impl Payload {
@@ -352,6 +411,9 @@ impl Payload {
             Payload::GrantChannelRole { .. } => RecordKind::GrantChannelRole,
             Payload::RevokeChannelRole { .. } => RecordKind::RevokeChannelRole,
             Payload::TransferChannelOwner { .. } => RecordKind::TransferChannelOwner,
+            Payload::ModuleChange { .. } => RecordKind::ModuleChange,
+            Payload::HelloItem { .. } => RecordKind::HelloItem,
+            Payload::FinOp { .. } => RecordKind::FinOp,
         }
     }
 
@@ -373,6 +435,9 @@ impl Payload {
             RecordKind::GrantChannelRole => 7,
             RecordKind::RevokeChannelRole => 6,
             RecordKind::TransferChannelOwner => 9,
+            RecordKind::ModuleChange => 5,
+            RecordKind::HelloItem => 3,
+            RecordKind::FinOp => 2,
         }
     }
 
@@ -495,6 +560,40 @@ impl Payload {
                 let _ = enc.bytes(by);
                 let _ = enc.bytes(by_device);
             }
+            // **F17a (MYHSN-71):** `[13, module, action, by, by_device]` a
+            // `[14, label, qty]` — deterministické ako ostatné (pevné
+            // poradie polí, definite array).
+            //
+            // **MYHSN-72:** s `detail` pribudne šieste pole `[13, module,
+            // action, by, by_device, detail]`. Bez neho je kód **bajtovo
+            // identický** so záznamami F17a — staré audity majú preto
+            // nezmenený hash a determinizmus (rovnaký payload → rovnaké
+            // bajty) platí pre obe arity.
+            Payload::ModuleChange { module, action, by, by_device, detail } => {
+                let _ = enc.array(if detail.is_some() { 6 } else { 5 });
+                let _ = enc.u8(RecordKind::ModuleChange.code());
+                let _ = enc.str(module);
+                let _ = enc.str(action);
+                let _ = enc.bytes(by);
+                let _ = enc.bytes(by_device);
+                if let Some(d) = detail {
+                    let _ = enc.str(d);
+                }
+            }
+            Payload::HelloItem { label, qty } => {
+                let _ = enc.array(3);
+                let _ = enc.u8(RecordKind::HelloItem.code());
+                let _ = enc.str(label);
+                let _ = enc.u64(*qty);
+            }
+            // **F18a (MYHSN-76, D-35):** `[15, op]` — `op` je kanonický JSON
+            // text operácie. Jadro ho neparse; determinizmus tela je daný
+            // pevnou aritou a minicbor shortest-form ako u ostatných druhov.
+            Payload::FinOp { op } => {
+                let _ = enc.array(2);
+                let _ = enc.u8(RecordKind::FinOp.code());
+                let _ = enc.str(op);
+            }
         }
         enc.into_writer()
     }
@@ -507,9 +606,11 @@ impl Payload {
         // ChatMsg má variabilnú aritu (D-33): 2 = čisto text, 6 = text +
         // pominuteľný obrázok. Erase má 3 (B2 – B5) alebo 4 (B6, cieľový
         // druh, D-30). Ostatné druhy majú prísne jednu aritu.
+        // **MYHSN-72:** `ModuleChange` má 5 (F17a) alebo 6 (s `detail`).
         let arity_ok = match kind {
             RecordKind::ChatMsg => head == Some(2) || head == Some(6),
             RecordKind::Erase => head == Some(3) || head == Some(4),
+            RecordKind::ModuleChange => head == Some(5) || head == Some(6),
             _ => head == Some(Payload::arity(kind)),
         };
         if !arity_ok {
@@ -678,6 +779,36 @@ impl Payload {
                     by,
                     by_device,
                 })
+            }
+            // **F17a (MYHSN-71):** audit modulu a položka hello modulu.
+            // **MYHSN-72:** arita 6 nesie `detail` (JSON diff predtým/potom);
+            // arita 5 je starší záznam bez neho — `None`, nie chyba.
+            RecordKind::ModuleChange => {
+                let module = dec.str().map_err(|_| BadCbor)?.to_string();
+                let action = dec.str().map_err(|_| BadCbor)?.to_string();
+                let by = arr32(&fixed(dec.bytes().map_err(|_| BadCbor)?, 32, "by")?);
+                let by_device = arr32(&fixed(dec.bytes().map_err(|_| BadCbor)?, 32, "by_device")?);
+                let detail = if head == Some(6) {
+                    Some(dec.str().map_err(|_| BadCbor)?.to_string())
+                } else {
+                    None
+                };
+                Ok(Payload::ModuleChange {
+                    module,
+                    action,
+                    by,
+                    by_device,
+                    detail,
+                })
+            }
+            RecordKind::HelloItem => {
+                let label = dec.str().map_err(|_| BadCbor)?.to_string();
+                let qty = dec.u64().map_err(|_| BadCbor)?;
+                Ok(Payload::HelloItem { label, qty })
+            }
+            RecordKind::FinOp => {
+                let op = dec.str().map_err(|_| BadCbor)?.to_string();
+                Ok(Payload::FinOp { op })
             }
         }
     }
@@ -1279,6 +1410,139 @@ mod tests {
             let back = Payload::decode(p.kind(), &bytes).expect("decode payload");
             assert_eq!(back, p);
         }
+    }
+
+    /// **F17a (MYHSN-71):** nové druhy mechanizmu modulov — audit
+    /// `ModuleChange` (13) a `HelloItem` (14) — majú deterministické telo,
+    /// roundtrip a prísnu aritu. Druh 12 ostáva neznámy (rezervácia F14d),
+    /// čo test `decode_rejects_unknown_versions_and_tags` stráži.
+    #[test]
+    fn f17a_module_kinds_roundtrip_and_are_known() {
+        assert_eq!(RecordKind::ModuleChange.code(), 13);
+        assert_eq!(RecordKind::HelloItem.code(), 14);
+        assert_eq!(RecordKind::from_code(13), Some(RecordKind::ModuleChange));
+        assert_eq!(RecordKind::from_code(14), Some(RecordKind::HelloItem));
+        assert_eq!(RecordKind::from_code(12), None, "12 je rezervovana pre F14d");
+
+        let cases = vec![
+            Payload::ModuleChange {
+                module: "hello".into(),
+                action: "enable".into(),
+                by: [1u8; 32],
+                by_device: [2u8; 32],
+                detail: None,
+            },
+            Payload::ModuleChange {
+                module: "hello".into(),
+                action: "purge".into(),
+                by: [0u8; 32],
+                by_device: [0u8; 32],
+                detail: None,
+            },
+            Payload::HelloItem {
+                label: "rohliky".into(),
+                qty: 4,
+            },
+            Payload::HelloItem {
+                label: "".into(),
+                qty: 1_000_000,
+            },
+        ];
+        for p in cases {
+            let bytes = p.encode();
+            assert_eq!(bytes, p.encode(), "determinizmus payloadu {:?}", p.kind());
+            let back = Payload::decode(p.kind(), &bytes).expect("decode payload");
+            assert_eq!(back, p);
+        }
+
+        // cross-kind zámena: telo HelloItem v obálke ModuleChange = chyba
+        let hello = Payload::HelloItem { label: "x".into(), qty: 1 }.encode();
+        assert!(Payload::decode(RecordKind::ModuleChange, &hello).is_err());
+        // nesprávna arita (zrazene pole) = chyba, nie tichá zhoda
+        let mut short = hello.clone();
+        short[0] = 0x81; // array(1)
+        assert!(Payload::decode(RecordKind::HelloItem, &short).is_err());
+    }
+
+    /// **MYHSN-72 (admin endpoint limitov):** audit `ModuleChange` s `detail`
+    /// (JSON diff predtým/potom) má roundtrip, determinizmus a **spätnú
+    /// kompatibilitu**: záznam bez `detail` sa kóduje bajtovo rovnako ako
+    /// pred touto zmenou (arity 5), takže audity F17a majú nezmenený hash a
+    /// staré bajty sa dekodujú s `detail = None`. Nová arita 6 je jediná
+    /// povolená alternatíva — arita 7 je chyba, nie tichá zhoda.
+    #[test]
+    fn module_change_detail_is_backward_compatible() {
+        // (1) bez detailu = arita 5, bajtovo identické so záznamom F17a
+        let plain = Payload::ModuleChange {
+            module: "hello".into(),
+            action: "disable".into(),
+            by: [7u8; 32],
+            by_device: [8u8; 32],
+            detail: None,
+        };
+        let pb = plain.encode();
+        assert_eq!(&pb[..2], &[0x85, 0x0d], "array(5), druh 13 — format F17a");
+        assert_eq!(pb, plain.encode(), "determinizmus");
+        match Payload::decode(RecordKind::ModuleChange, &pb).unwrap() {
+            Payload::ModuleChange { action, detail, .. } => {
+                assert_eq!(action, "disable");
+                assert!(detail.is_none(), "arita 5 -> detail None");
+            }
+            other => panic!("ocakavan ModuleChange, got {other:?}"),
+        }
+
+        // (2) s detailom = arita 6, roundtrip vrátí presne ten istý JSON
+        let diff = r#"{"changed":{"max_items":{"from":100,"to":50}}}"#;
+        let with = Payload::ModuleChange {
+            module: "hello".into(),
+            action: "limits".into(),
+            by: [7u8; 32],
+            by_device: [8u8; 32],
+            detail: Some(diff.into()),
+        };
+        let wb = with.encode();
+        assert_eq!(&wb[..2], &[0x86, 0x0d], "array(6), druh 13");
+        assert_eq!(wb, with.encode(), "determinizmus s detailom");
+        let back = Payload::decode(RecordKind::ModuleChange, &wb).unwrap();
+        assert_eq!(back, with, "detail prejde roundtrip bez úpravy");
+
+        // (3) prísna arita: 7 = chyba (detail nie je voľné miesto navyše)
+        let mut seven = wb.clone();
+        seven[0] = 0x87; // array(7)
+        assert!(Payload::decode(RecordKind::ModuleChange, &seven).is_err());
+
+        // (4) detail je reťazec, nie pole — telo s iným typom na šiestej
+        //     pozícii sa nekóduje z `Some`, takže sa sem nedostane; overíme
+        //     aspoň, že skrátené pole (5) s aritou 6 je chyba
+        let mut truncated = wb.clone();
+        truncated.truncate(wb.len() - diff.len() - 3);
+        assert!(Payload::decode(RecordKind::ModuleChange, &truncated).is_err());
+    }
+
+    /// **F18a (MYHSN-76, D-35):** druh `FinOp` (15) — kanál financií. Jadro
+    /// carry-ne JSON: telo je `[15, op]` s pevnou aritou 2, deterministické,
+    /// roundtrip a cross-kind zámena zlyhá.
+    #[test]
+    fn f18a_fin_op_roundtrips_and_is_strict() {
+        assert_eq!(RecordKind::FinOp.code(), 15);
+        assert_eq!(RecordKind::from_code(15), Some(RecordKind::FinOp));
+
+        let op = r#"{"op_id":"550e8400-e29b-41d4-a716-446655440000","type":"book_create","book_id":"b","ts":1700000000,"by":"aa","data":{}}"#;
+        let p = Payload::FinOp { op: op.into() };
+        let bytes = p.encode();
+        assert_eq!(&bytes[..2], &[0x82, 0x0f], "definite array(2), druh 15");
+        assert_eq!(bytes, p.encode(), "determinizmus fin.op tela");
+        assert_eq!(Payload::decode(RecordKind::FinOp, &bytes).unwrap(), p);
+
+        // zámena druhu: fin.op telo v obálke HelloItem = chyba
+        assert!(Payload::decode(RecordKind::HelloItem, &bytes).is_err());
+        // HelloItem telo v obálke FinOp = chyba (arity 3 vs 2)
+        let hello = Payload::HelloItem {
+            label: "x".into(),
+            qty: 1,
+        }
+        .encode();
+        assert!(Payload::decode(RecordKind::FinOp, &hello).is_err());
     }
 
     /// **Spätná kompatibilita (D-33):** textová správa sa naďalej kóduje

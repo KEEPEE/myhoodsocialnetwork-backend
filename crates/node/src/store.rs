@@ -46,9 +46,24 @@ use std::path::Path;
 /// (D-21b: migrácie schémy pri štarte).
 const SCHEMA_VERSION: i64 = 6;
 
+/// **F18p rez 2 (MYHSN-91, WI 67):** explicitný prah WAL auto-checkpointu v
+/// **stránkach** — `PRAGMA wal_autocheckpoint`. Hodnota je zámerne rovnaká
+/// ako default SQLite (1000 stránok = 4 MiB pri 4 KiB stránkach), aby táto
+/// zmena **nespravala** nič nové; pinuje ju, lebo pragma je per-spojenie a
+/// default patrí verzii SQLite, nie nášmu kódu. `pub`, lebo sa naň viaže
+/// stráž (`tests/finance_f18p_restore_rebuild.rs`) — test má konštantu,
+/// nie magické číslo.
+pub const WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
+
 /// Kľúč v `meta`: ID systémového kanála s auditom rolí (F14a, O5 —
 /// filtrujeme podľa ID, nie podľa mena).
 const META_SYSTEM_CHANNEL: &[u8] = b"system_channel_id";
+/// WI 102 (D-89): názov predvoleného **diskusného** kanála, ktorý uzol
+/// založí pri inicializácii, ak na uzle nie je žiadny diskusný kanál.
+/// Apka systémový kanál v zozname skrýva, takže bez neho je domov na
+/// čerstvom uzle prázdny (WI 96 #779). Názor na obsadené meno rieši
+/// rovnaká voľba voľného mena ako pri „system“ (schema: `name` UNIQUE).
+const DEFAULT_DISCUSSION_CHANNEL_NAME: &str = "Všeobecné";
 /// Kľúč v `meta`: runtime override politiky registrácie (F14a, O11).
 const META_POLICY: &[u8] = b"registration_policy";
 /// Kľúč v `meta`: najnižšia verzia binárky, ktorá túto DB bezpečne otvorí
@@ -59,6 +74,117 @@ const META_POLICY: &[u8] = b"registration_policy";
 /// schéme 6 naskočí len po obnove `.pre-v6` zálohy (rozhodnutie F14c,
 /// wiki doc 32 §5).
 const META_SCHEMA_COMPAT: &[u8] = b"schema_compat";
+
+// --- F17a (MYHSN-71): mechanizmus modulov (D-36 / D-37 / D-38) -----------
+
+/// Prefix kľúča v `meta`: per-uzol stav modulu (`module_state:hello` =
+/// `enabled` | `disabled` | `migrating` | `error`). Vzor `META_POLICY`:
+/// runtime zmena cez admin API má prednosť pred TOML a perzistuje sa.
+const MODULE_STATE_PREFIX: &str = "module_state:";
+/// Prefix kľúča v `meta`: dôvod, prečo je modul v stave `error` (operátor
+/// ho vidí v `GET /admin/modules`, bez neho by bola chyba nezistiteľná).
+const MODULE_ERROR_PREFIX: &str = "module_error:";
+/// Prefix kľúča v `meta`: záznam o poslednom exporte modulu (token + čas +
+/// počet riadkov). `purge` bez **čerstvého** exportu je zakázaný (D-36) a
+/// tento záznam je jediný dôkaz, že export bol.
+const MODULE_EXPORT_PREFIX: &str = "module_export:";
+/// Prefix kľúča v `meta`: runtime override **limitov** modulu (JSON objekt
+/// `{"max_items": 10}`). **F17b (MYHSN-72):** rovnaká per-uzol cesta ako
+/// stav modulu, teda override má prednosť pred TOML a prežíva reštart.
+const MODULE_LIMITS_PREFIX: &str = "module_limits:";
+
+/// `meta` kľúč pre konkrétny modul: `prefix + id`.
+fn module_meta_key(prefix: &str, id: &str) -> Vec<u8> {
+    let mut k = prefix.as_bytes().to_vec();
+    k.extend_from_slice(id.as_bytes());
+    k
+}
+
+/// **F17a (D-38):** jediná tabuľka, ktorú mechanizmus modulov pridáva do
+/// schémy jadra — a preto je **mimo** stroj `PRAGMA user_version`
+/// (`SCHEMA_VERSION` ostáva 6, guard `SchemaTooNew` nedotknutý). Číslovanie
+/// migrácií má každý modul vlastné; `state` rozlišuje `applied` od `error`,
+/// aby zlyhanie nepredieralo `module_applied_version`.
+const MODULE_SCHEMA_DDL: &str = r#"
+CREATE TABLE IF NOT EXISTS module_schema (
+    module_id TEXT    NOT NULL,
+    version   INTEGER NOT NULL,
+    state     TEXT    NOT NULL,          -- applied | error
+    PRIMARY KEY (module_id, version)
+);
+"#;
+
+/// Chyba migrácie modulu. **Všetky varianty sú ne-fatálne pre uzol** (D-38):
+/// modul ostane vypnutý, jadro nabehnie.
+#[derive(Debug)]
+pub enum ModuleMigrationError {
+    /// SQL migrácie zlyhalo — schéma modulu sa neaplikovala, `state = error`.
+    Migration { version: i64, reason: String },
+    /// V DB je aplikovaná verzia, ktorú táto binárka nepozná (modul je
+    /// novší než binárka). Uzol nespadá, len vypne modul.
+    NewerThanBinary { stored: i64, binary_version: i64 },
+    /// Deklarovaný rad migrácií má **medzeru** — vyššia verzia by sa aplikovala
+    /// na DB bez nižšej. D-62: poradie verzií sa musí rovnať poradiu merge.
+    Gap { got: i64, expected: i64 },
+    /// Deklarovaná migrácia je **nad** `binary_version` — `FIN_SCHEMA_VERSION`
+    /// sa zabudol navýšiť a migrácia by sa ticho preskočila. D-62.
+    AboveBinary { version: i64, binary_version: i64 },
+    /// Hlava aplikovanej schémy je `stored`, ale verzia `version` pod ňou
+    /// aplikovaná nie je — migrácia sa ticho preskočila (zlé poradie merge).
+    /// D-62.
+    UnappliedBelowHead { version: i64, stored: i64 },
+    /// Chyba úložne pri čítaní/zápise stavu.
+    Store(StoreError),
+}
+
+impl fmt::Display for ModuleMigrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ModuleMigrationError::Migration { version, reason } => {
+                write!(f, "migracia modulu zlyhala (verzia {version}): {reason}")
+            }
+            ModuleMigrationError::NewerThanBinary { stored, binary_version } => write!(
+                f,
+                "modul je novsi nez binarka: aplikovana {stored}, binarka {binary_version}"
+            ),
+            ModuleMigrationError::Gap { got, expected } => write!(
+                f,
+                "rad migracii ma medzeru: deklarovana verzia {got}, ocakavali sme {expected} \
+                 (poradie verzií sa musi rovnať poradiu merge)"
+            ),
+            ModuleMigrationError::AboveBinary {
+                version,
+                binary_version,
+            } => write!(
+                f,
+                "deklarovana migracia v{version} je nad verziu binarky {binary_version} \
+                 (schema_version sa zabudol navysit, migracia by sa ticho preskocila)"
+            ),
+            ModuleMigrationError::UnappliedBelowHead { version, stored } => write!(
+                f,
+                "hlava schemy je {stored}, ale migracia v{version} nie je aplikovana \
+                 (tiche preskocenie pri zlom poradii merge)"
+            ),
+            ModuleMigrationError::Store(e) => write!(f, "chyba ulozne pri migracii modulu: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ModuleMigrationError {}
+
+impl From<StoreError> for ModuleMigrationError {
+    fn from(e: StoreError) -> Self {
+        ModuleMigrationError::Store(e)
+    }
+}
+
+/// SQL chyba pri čítaní/zápise (nie pri samotnej migrácii — tá má own
+/// variant `Migration`) → bežná chyba úložne.
+impl From<rusqlite::Error> for ModuleMigrationError {
+    fn from(e: rusqlite::Error) -> Self {
+        ModuleMigrationError::Store(e.into())
+    }
+}
 
 /// Výsledok atómovej registrácie (F14a).
 #[derive(Debug)]
@@ -84,6 +210,12 @@ pub enum RegError {
     InviteRequired,
     /// Pozvánka odoslaná, ale neplatná / expirovaná / already-použitá.
     InviteInvalid,
+    /// **MYHSN-29:** device kľúč už v uzle je (tým istým alebo iným
+    /// účtom, aj keby bol revokovaný — schéma ho drží v UNIQUE).
+    /// Kontrola beží **vnútri registračnej transakcie pred INSERT
+    /// účtu**, preto má toto zlyhanie prednosť pred `UsernameTaken`:
+    /// zmenou mena sa obsadený kľúč nevyrieši.
+    DeviceKeyTaken,
 }
 
 impl From<StoreError> for RegError {
@@ -397,8 +529,14 @@ CREATE INDEX media_expires ON media (expires_at);
 /// - `channels.cover_*` — obálka kanála ako atribút kanála (rovnako ako
 ///   `name`/`kind`, nepodpísané; L1 manifest ju raz ponesie), `meta_version`
 ///   rastie pri každej zmene obálky, aby klient vedel, či treba prekresliť.
-/// - `media.class` — 0 = pominuteľný (chat, TTL), 1 = avatar, 2 = obálka;
-///   kvota a cleanup sa týkajú **len** triedy 0. `media.mime` — skutočný
+/// - `media.class` — 0 = pominuteľný (chat, TTL), 1 = avatar, 2 = obálka,
+///   **3 = príloha financie (F18g rez 1, WI 58)**: trvalý blob viazaný
+///   operáciou `attachment_add` (povýšenie z triedy 0 v tej istej
+///   transakcii); na neukazovateľa sa pozerá `fin_attachment.media_id`,
+///   preto sweep trvalých blobov siahne len na triedy 1/2 — pozri
+///   `take_unreferenced_permanent_media`. Kvota a TTL cleanup sa týkajú
+///   **len** triedy 0; kvóta príloh je **per kniha** v projekcii
+///   (`fin_attachment.size`, modul finance). `media.mime` — skutočný
 ///   typ pre `GET /media/{id}` (NULL = staré riadky → octet-stream).
 const MIGRATE_V4: &str = r#"
 ALTER TABLE accounts ADD COLUMN display_name TEXT;          -- NULL = nenastavené
@@ -519,6 +657,14 @@ pub enum StoreError {
     /// Erase (B6, D-30) mieri na záznam, ktorý v logu nie je — cieľ sa nedá
     /// fyzicky nahradiť, preto ani erase záznam nevkladáme.
     EraseTargetMissing(RecordHash),
+    /// **F18a (MYHSN-76, D-35):** druh kanála `ledger` je vyhradený pre
+    /// modul Financie — bežné cesty tvorby kanála ho nesmú vytvoriť
+    /// (inak by sa dal obísť gating modulu).
+    LedgerChannelReserved,
+    /// **F18a:** modulová operácia zlyhala na vlastnom pravidle (nie SQL).
+    /// Projekcia `fin.op` takto hlási porušenie kontraktu operácie —
+    /// transakcia appendu sa zroluje (D-35).
+    ModuleFailure(String),
 }
 
 impl fmt::Display for StoreError {
@@ -535,10 +681,10 @@ impl fmt::Display for StoreError {
             } => write!(
                 f,
                 "pozícia (channel {}… , epoch {node_epoch}, seq {node_seq}) je už obsadená",
-                &myhsn_core::record::to_hex(&channel[..4])
+                myhsn_core::record::to_hex(&channel[..4])
             ),
             StoreError::NoSuchChannel(c) => {
-                write!(f, "kanál {}… neexistuje", &myhsn_core::record::to_hex(&c[..4]))
+                write!(f, "kanál {}… neexistuje", myhsn_core::record::to_hex(&c[..4]))
             }
             StoreError::ChannelNameTaken(n) => write!(f, "názov kanála „{n}“ je obsadený"),
             StoreError::BadChannelKind(k) => write!(f, "nepoznaný druh kanála {k}"),
@@ -554,11 +700,17 @@ impl fmt::Display for StoreError {
             StoreError::DeviceKeyTaken => write!(f, "device kľúč je už atestovaný"),
             StoreError::NoSuchDevice(id) => write!(f, "device kľúč id {id} neexistuje"),
             StoreError::ClientHashTaken => write!(f, "záznam s týmto client_hash už existuje"),
-            StoreError::EraseTargetMissing(h) => write!(
-                f,
-                "cieľ erase {}… neexistuje",
-                myhsn_core::record::to_hex(&h.0[..8])
-            ),
+            StoreError::EraseTargetMissing(h) => {
+                write!(
+                    f,
+                    "cieľ erase {}… neexistuje",
+                    myhsn_core::record::to_hex(&h.0[..8])
+                )
+            }
+            StoreError::LedgerChannelReserved => {
+                write!(f, "druh kanála ledger je vyhradeny pre modul finance")
+            }
+            StoreError::ModuleFailure(m) => write!(f, "modul: {m}"),
         }
     }
 }
@@ -619,12 +771,51 @@ pub struct AccountRow {
     pub avatar: Option<(String, [u8; 32], Option<String>)>,
 }
 
+/// Riadok `GET /members/accounts` (WI 437): verejné údaje **účtu** —
+/// rovnaké polia ako [`MemberRow`] bez kľúča zariadenia, plus počet
+/// aktívnych kľúčov. Id účtu sa von nedáva (GDPR minimum ako `/members`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberAccountRow {
+    pub username: String,
+    pub display_name: Option<String>,
+    pub avatar: Option<(String, [u8; 32])>,
+    pub device_count: u64,
+}
+
 /// Výsledok atomického `PUT /channels/{id}/cover` (B8): id starého blobu
 /// (volajúci zmaže súbor **až po commite**) a nový `meta_version`.
 #[derive(Clone, Debug)]
 pub struct CoverUpdate {
     pub old_media_id: Option<String>,
     pub meta_version: i64,
+}
+
+/// MYHSN-117 (clippy `too_many_arguments`): parameter struct pre
+/// [`Store::put_channel_cover`] — štvorica `(media_id, mime, size, hash)`
+/// opisuje **jeden nový media blob** a mení sa vždy spoločne; zviazanie je
+/// preto aj sémantické zoskupenie, nie len splnenie lintu. Signatúra je
+/// interná (crate), HTTP/API správanie ostáva bez zmeny.
+#[derive(Clone, Debug)]
+pub struct NewCoverBlob<'a> {
+    pub media_id: &'a str,
+    pub mime: &'a str,
+    pub size: i64,
+    pub hash: &'a [u8; 32],
+}
+
+/// MYHSN-117 (clippy `too_many_arguments`): parameter struct pre
+/// [`Store::insert_media_row_raw`] — pub(crate), volajú ho len testy sweepu
+/// na vytvorenie siroty. Nemení žiadne API.
+#[derive(Clone, Debug)]
+pub(crate) struct MediaRowRaw<'a> {
+    pub id: &'a str,
+    pub account_id: &'a [u8; 32],
+    pub size: i64,
+    pub hash: &'a [u8; 32],
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub class: i64,
+    pub mime: Option<&'a str>,
 }
 
 /// Záznam pominuteľného blobu (B7/MYHSN-9, D-33). Sám súbor žije na disku
@@ -696,11 +887,34 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // **F18p rez 2 (MYHSN-91, WI 67):** prah auto-checkpointu nastavujeme
+        // **explicitne**, nie spoľahlom sa na default SQLite. Dôvod nie je
+        // výkon — hodnota je presne súčasný default SQLite (1000 stránok),
+        // teda sa **nesprávania nič nemení**. Dôvod je, že `journal_mode=WAL`
+        // je vlastnosť **súboru** (pretrváva opätovné otvorenie), kdežto
+        // `wal_autocheckpoint` je vlastnosť **spojenia**: každé nové spojenie
+        // dostáva kompilovaný default danej verzie SQLite. Stráž
+        // `f18p_long_run_wal_bounded_and_vacuum_measured` (WAL ≤ 32 MiB) je
+        // odvodená od prahu 1000 stránok; bez explicitného zápisu by
+        // nestrážila našu hodnotu, ale default `libsqlite3-sys` — a bump
+        // zámku (v strome už 0.40 → 0.41 → 0.43) by mohol prah zmeniť bez
+        // jedinej zmeny v našom kóde. Explicitný zápis robí z meraného
+        // stropu vlastnosť nášho kódu; pinuje ho test
+        // `f18p_wal_autocheckpoint_pinned_and_wal_still_bounded`.
+        conn.pragma_update(None, "wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)?;
         let store = Store {
             conn,
             node_seed_cache: None,
         };
         store.migrate()?;
+        // **F17a (MYHSN-71, D-38):** tabuľka `module_schema` je jediná zmena
+        // schémy, ktorú mechanizmus modulov potrebuje — a preto **nie je**
+        // súčasťou stroja `PRAGMA user_version`: jadro (`SCHEMA_VERSION = 6`)
+        // sa nesmie prerábať a fatálny guard `SchemaTooNew` musí ostať
+        // nedotknutý (na ňom stojí vrátenie uzla na staršiu binárku,
+        // `store.rs:808`). Tabuľka je aditívna, staršia binárka ju len
+        // ignoruje — rollback bez obnovy dát teda zostáva možný.
+        store.ensure_module_schema()?;
         Ok(store)
     }
 
@@ -786,7 +1000,10 @@ impl Store {
     }
 
     /// Cesta k hlavnému súboru DB, alebo `None` (`:memory:`).
-    fn db_file_path(&self) -> Result<Option<std::path::PathBuf>, StoreError> {
+    /// **F18p (MYHSN-91):** `pub` — modul Financie z nej odvodzuje
+    /// knižnicu záloh `<data_dir>/finance_backups` (vedľa DB, bez novej
+    /// konfigurácie); in-memory úložňa adresár nemá a modul to ošetrí.
+    pub fn db_file_path(&self) -> Result<Option<std::path::PathBuf>, StoreError> {
         let file: String = self
             .conn
             .query_row("PRAGMA database_list", [], |row| row.get::<_, String>(2))
@@ -896,7 +1113,7 @@ impl Store {
     /// soľ dodá B4/B5 spolu s kľúčmi uzla.
     pub fn create_channel(&mut self, name: &str, kind: ChannelKind) -> Result<Channel, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let ch = Self::create_channel_in(&tx, name, kind, None)?;
+        let ch = Self::create_channel_in(&tx, name, kind, None, false)?;
         tx.commit()?;
         Ok(ch)
     }
@@ -916,7 +1133,7 @@ impl Store {
         by: ([u8; 32], [u8; 32]),
     ) -> Result<(Channel, Envelope), ChannelError> {
         let tx = self.conn.unchecked_transaction()?;
-        let ch = Self::create_channel_in(&tx, name, kind, Some(owner))?;
+        let ch = Self::create_channel_in(&tx, name, kind, Some(owner), false)?;
         let (by_acc, by_dev) = by;
         let payload = Payload::CreateChannel {
             channel: ch.id,
@@ -932,22 +1149,112 @@ impl Store {
         Ok((ch, env))
     }
 
+    /// **MYHSN-128:** počet **group** kanálov, ktorých je `owner` priamym
+    /// ownerom. Strop 50 kanálov na účet sa počíta odtiaľto, nie z pamäte:
+    /// prežije restart uzla aj revokáciu session a sedí presne na stĺpec,
+    /// ktorý F14c pridal (`channels.owner BLOB`, `MIGRATE_V6`).
+    ///
+    /// Čo sa **neratá:**
+    /// * legacy/verejné kanály — `owner IS NULL`, tie strop nikdy
+    ///   neovplyvnia (existujúce dáta sa týmto nesúžijú),
+    /// * kanály, kde je účet len člen/admin — membership je v
+    ///   `channel_members`, strop sa viaže na vlastníctvo,
+    /// * kanály po `transfer`-i ownera — `channels.owner` sa prepíše,
+    ///   takže slot sa uvoľní novému ownerovi (schéma neobsahuje
+    ///   `created_by`, takže „historicky založené“ nedokážeme spoľahlivo
+    ///   spočítať; dokumentované v MR).
+    ///
+    /// Kanál sa v uzle nikdy nemaže (`DELETE FROM channels` v kóde nie
+    /// je), preto počet rastie len tvorbou a klesá len prevodom ownera.
+    pub fn count_group_channels(&self, owner: &[u8; 32]) -> Result<u32, StoreError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(1) FROM channels WHERE owner = ?1",
+            params![owner.as_slice()],
+            |row| row.get(0),
+        )?;
+        Ok(n.max(0).try_into().unwrap_or(u32::MAX))
+    }
+
+    /// **F18a (MYHSN-76, D-35):** vytvor **ledger** kanál financií (1 kniha =
+    /// 1 kanál). Volá ho **výhradne** modul `finance` pri `POST
+    /// /m/finance/books` — bežné cesty druh `ledger` nedostanú
+    /// ([`StoreError::LedgerChannelReserved`]), takže gating modulu sa dá
+    /// obísť len touto cestou, ktorú exposing REST nevystavuje.
+    /// `owner` je zakladateľ (pre audit a `channel_owner`); členstvo knihy
+    /// však riadi projekcia `fin_member`, nie `channel_members`.
+    pub fn create_ledger_channel(
+        &mut self,
+        name: &str,
+        owner: &[u8; 32],
+    ) -> Result<Channel, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let ch = Self::create_channel_in(&tx, name, ChannelKind::Ledger, Some(owner), true)?;
+        tx.commit()?;
+        Ok(ch)
+    }
+
+    /// **F18a (MYHSN-76):** spusti `f` v jednej transakcii. Modul Financie
+    /// si tu skladá atómovú kompozíciu (kanál + operácia + projekcia) bez
+    /// toho, aby úložňa poznala jeho tabuľky (D-38: jadro nepozná tabuľky
+    /// modulu, modul neskladá SQL v jadre).
+    pub(crate) fn transactional<T, F>(&mut self, f: F) -> Result<T, StoreError>
+    where
+        F: FnOnce(&rusqlite::Transaction<'_>) -> Result<T, StoreError>,
+    {
+        let tx = self.conn.unchecked_transaction()?;
+        let out = f(&tx)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// **F18a (MYHSN-76):** celý log kanála zoradený po `(node_epoch,
+    /// node_seq)` — vstup pre `rebuild_projection` (D-35: rebuild číta log
+    /// od nuly a aplikuje operácie deterministicky). Vráti
+    /// `(node_epoch, node_seq, raw)`.
+    pub fn channel_log(&self, channel: &ChannelId) -> Result<Vec<(u64, u64, Vec<u8>)>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT node_epoch, node_seq, raw FROM records \
+             WHERE channel = ?1 ORDER BY node_epoch, node_seq",
+        )?;
+        let rows = stmt.query_map(params![channel.as_slice()], |row| {
+            Ok((
+                row.get::<_, i64>(0)? as u64,
+                row.get::<_, i64>(1)? as u64,
+                row.get::<_, Vec<u8>>(2)?,
+            ))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// Spoločné telo tvorby kanála (počítadlo, id, soľ, INSERT). `owner`
     /// `Some` = skupinový kanál (F14c), `None` = legacy/verejný — presne
     /// ako pred F14c, vrátane generovania id/solice.
-    fn create_channel_in(
+    ///
+    /// **F18a (MYHSN-76, D-35):** druh `ledger` je **vyhradený** — vytvára
+    /// ho výhradne modul Financie (`allow_ledger = true`, cez
+    /// [`Store::create_ledger_channel`]). Bežné cesty (`create_channel`,
+    /// `create_group_channel`) nesmú ledger kanál vytvoriť, inak by sa dal
+    /// obísť gating modulu.
+    pub(crate) fn create_channel_in(
         tx: &rusqlite::Transaction<'_>,
         name: &str,
         kind: ChannelKind,
         owner: Option<&[u8; 32]>,
+        allow_ledger: bool,
     ) -> Result<Channel, StoreError> {
+        if kind == ChannelKind::Ledger && !allow_ledger {
+            return Err(StoreError::LedgerChannelReserved);
+        }
         let name = name.trim().to_string();
         if name.is_empty() {
             return Err(StoreError::ChannelNameTaken(name));
         }
         let counter: i64 = {
             let raw = Self::meta_get_in(tx, b"channel_counter")?;
-            let next = raw.map(|v| i64::from_le_bytes(v.try_into().unwrap_or([0; 8]))).unwrap_or(0) + 1;
+            let next = raw
+                .map(|v| i64::from_le_bytes(v.try_into().unwrap_or([0; 8])))
+                .unwrap_or(0)
+                + 1;
             Self::meta_set_in(tx, b"channel_counter", &next.to_le_bytes())?;
             next
         };
@@ -1773,37 +2080,44 @@ impl Store {
         if exists == 0 {
             return Err(StoreError::NoSuchAccount);
         }
-        let label = {
-            let l = label.trim();
-            if l.is_empty() {
-                "zariadenie".to_string()
-            } else {
-                l.chars().take(64).collect()
-            }
-        };
-        let res = tx.execute(
-            "INSERT INTO device_keys (account_id, public_key, label, attested_at) \
-             VALUES (?1, ?2, ?3, ?4)",
-            params![account_id.as_slice(), public_key.0.as_slice(), label, now as i64],
-        );
-        if let Err(e) = res {
-            if is_constraint_violation(&e) {
-                return Err(StoreError::DeviceKeyTaken);
-            }
-            return Err(StoreError::Sql(e));
-        }
-        let row_id: i64 = tx.last_insert_rowid();
+        // **MYHSN-29:** samotné vloženie zdieľa helper s registračnou
+        // transakciou — normalizácia popisku aj konflikt s UNIQUE sú
+        // na jednom mieste.
+        let device = Self::insert_device_key_in(&tx, account_id, public_key, label, now)?;
         tx.commit()?;
-        Ok(DeviceRow {
-            id: row_id,
-            key: DeviceKey {
-                account_id: *account_id,
-                public_key: *public_key,
-                label,
-                attested_at: now,
-                revoked_at: None,
-            },
-        })
+        Ok(device)
+    }
+
+    /// **MYHSN-109:** riadok zariadenia tohto účtu pre konkrétny kľúč
+    /// (aj **revokovaný** — volajúci si rozlíši `revoked_at`). Slúži na
+    /// idempotentnú odpoveď `POST /devices`, keď apka atestuje kľúč,
+    /// ktorý už tento účet má: bez tohto dotazu by opakovaný atest vrátil
+    /// 409 aj pre vlastný kľúč.
+    pub fn device_for_key_of(
+        &self,
+        account_id: &[u8; 32],
+        public_key: &DevicePublicKey,
+    ) -> Result<Option<DeviceRow>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, label, attested_at, revoked_at FROM device_keys \
+                 WHERE account_id = ?1 AND public_key = ?2",
+                params![account_id.as_slice(), public_key.0.as_slice()],
+                |row| {
+                    Ok(DeviceRow {
+                        id: row.get(0)?,
+                        key: DeviceKey {
+                            account_id: *account_id,
+                            public_key: *public_key,
+                            label: row.get(1)?,
+                            attested_at: row.get::<_, i64>(2)? as u64,
+                            revoked_at: row.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                        },
+                    })
+                },
+            )
+            .ok())
     }
 
     /// Zoznam zariadení účtu (aj revokovaných — D-26: história platí,
@@ -1950,6 +2264,45 @@ impl Store {
         Ok(out)
     }
 
+    /// **WI 437:** zoznam členov po **účtoch** pre `GET /members/accounts`
+    /// — jeden riadok na účet s aspoň jedným nerevokovaným kľúčom (tá istá
+    /// definícia člena ako [`Store::members`]) a počet týchto kľúčov.
+    /// Zhlukuje sa podľa `accounts.id`, nie podľa mena (D-37).
+    pub fn member_accounts(&self) -> Result<Vec<MemberAccountRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.username, a.display_name, av.id, av.hash, COUNT(d.id) \
+             FROM accounts a \
+             JOIN device_keys d ON d.account_id = a.id AND d.revoked_at IS NULL \
+             LEFT JOIN media av ON av.id = a.avatar_media \
+             GROUP BY a.id \
+             ORDER BY a.username",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<Vec<u8>>>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (username, display_name, av_id, av_hash, device_count) = r?;
+            let avatar = match (av_id, av_hash) {
+                (Some(id), Some(hash)) => Some((id, arr32(&hash))),
+                _ => None,
+            };
+            out.push(MemberAccountRow {
+                username,
+                display_name,
+                avatar,
+                device_count: device_count as u64,
+            });
+        }
+        Ok(out)
+    }
+
     // --- sessions (B4) ----------------------------------------------------
     //
     // Session token = 32 B náhody; v DB je **len BLAKE3 hash** a
@@ -2086,6 +2439,34 @@ impl Store {
         client_hash: Option<&[u8; 32]>,
         erase: Option<(&RecordHash, EraseReason)>,
     ) -> Result<(), StoreError> {
+        self.insert_record_erasing_with(
+            pos,
+            hash,
+            raw,
+            client_hash,
+            erase,
+            None::<fn(&Connection) -> Result<(), StoreError>>,
+        )
+    }
+
+    /// **F18a (MYHSN-76, D-35):** to isté čo [`Self::insert_record_erasing`],
+    /// ale navyše volá `extra` **v tej istej transakcii** po vložení záznamu.
+    /// Modul Financie tak projektuje `fin.op` do `fin_*` tabuliek atomicky s
+    /// appendom — D-35 zakazuje, aby log a projekcia kedy rozšli: zlyhanie
+    /// projekcie zroluje aj vloženie záznamu (a naopak).
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_record_erasing_with<F>(
+        &mut self,
+        pos: &SeqPos,
+        hash: &RecordHash,
+        raw: &[u8],
+        client_hash: Option<&[u8; 32]>,
+        erase: Option<(&RecordHash, EraseReason)>,
+        extra: Option<F>,
+    ) -> Result<(), StoreError>
+    where
+        F: FnOnce(&Connection) -> Result<(), StoreError>,
+    {
         let env = Envelope::decode(raw).map_err(StoreError::NotEnvelope)?;
         if RecordHash::from_raw(raw) != *hash {
             return Err(StoreError::IndexMismatch {
@@ -2168,6 +2549,11 @@ impl Store {
         if let Some((target, reason)) = erase {
             let seed = seed.expect("seed sme zistili práve pre erase");
             apply_erase_in_tx(&tx, target, reason, &seed)?;
+        }
+        // F18a (D-35): projekcia modulu v tej istej transakcii — zlyhanie
+        // zroluje append, log teda nikdy neobsahuje operáciu bez projekcie.
+        if let Some(extra) = extra {
+            extra(&tx)?;
         }
         tx.commit()?;
         Ok(())
@@ -2414,28 +2800,21 @@ impl Store {
     /// [`Self::take_unreferenced_permanent_media`].
     pub(crate) fn insert_media_row_raw(
         &mut self,
-        id: &str,
-        account_id: &[u8; 32],
-        size: i64,
-        hash: &[u8; 32],
-        created_at: i64,
-        expires_at: i64,
-        class: i64,
-        mime: Option<&str>,
+        row: &MediaRowRaw<'_>,
     ) -> Result<(), StoreError> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO media (id, account_id, size, hash, created_at, expires_at, class, mime)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
-                id,
-                account_id.as_slice(),
-                size,
-                hash.as_slice(),
-                created_at,
-                expires_at,
-                class,
-                mime
+                row.id,
+                row.account_id.as_slice(),
+                row.size,
+                row.hash.as_slice(),
+                row.created_at,
+                row.expires_at,
+                row.class,
+                row.mime
             ],
         )?;
         tx.commit()?;
@@ -2457,11 +2836,20 @@ impl Store {
     /// a vráti ich id na zmazanie súborov. Pominuteľné (trieda 0) sa
     /// neupratujú týmto spôsobom — o ne sa stará TTL cleanup, lebo na
     /// neukazovateľa sa pozerá až klient v tele správy (D-25).
+    ///
+    /// **F18g rez 1 (WI 58):** filter je `class IN (1, 2)`, nie `class > 0`.
+    /// Trieda 3 (príloha financie) je síce trvalá, ale jej referenciou je
+    /// riadok `fin_attachment.media_id` v projekcii modulu — nie stĺpec
+    /// jadra. Sweep s `class > 0` by zmazal blob každej prílohy ako sirotu
+    /// (jadro nevidí do `fin_*`). Práve preto test
+    /// `f18g_pripojena_priloha_prezije_sweep_trvalych_blobov` — bez
+    /// tohto zúzenia by **nefalšne prešiel** len vtedy, keď sweep nič
+    /// nemaže, čo je presne ten klamný green, ktorý karta zakazuje.
     pub fn take_unreferenced_permanent_media(&mut self) -> Result<Vec<String>, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let ids: Vec<String> = {
             let mut stmt = tx.prepare(
-                "SELECT id FROM media WHERE class > 0 \
+                "SELECT id FROM media WHERE class IN (1, 2) \
                  AND id NOT IN (SELECT cover_media FROM channels WHERE cover_media IS NOT NULL) \
                  AND id NOT IN (SELECT avatar_media FROM accounts WHERE avatar_media IS NOT NULL)",
             )?;
@@ -2470,7 +2858,7 @@ impl Store {
         };
         if !ids.is_empty() {
             tx.execute(
-                "DELETE FROM media WHERE class > 0 \
+                "DELETE FROM media WHERE class IN (1, 2) \
                  AND id NOT IN (SELECT cover_media FROM channels WHERE cover_media IS NOT NULL) \
                  AND id NOT IN (SELECT avatar_media FROM accounts WHERE avatar_media IS NOT NULL)",
                 [],
@@ -2540,10 +2928,7 @@ impl Store {
         &mut self,
         channel_id: &ChannelId,
         account_id: &[u8; 32],
-        media_id: &str,
-        mime: &str,
-        size: i64,
-        hash: &[u8; 32],
+        blob: &NewCoverBlob<'_>,
         now: i64,
     ) -> Result<CoverUpdate, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
@@ -2559,13 +2944,13 @@ impl Store {
             "INSERT INTO media (id, account_id, size, hash, created_at, expires_at, class, mime)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, 2, ?7)",
             params![
-                media_id,
+                blob.media_id,
                 account_id.as_slice(),
-                size,
-                hash.as_slice(),
+                blob.size,
+                blob.hash.as_slice(),
                 now,
                 i64::MAX, // trvalý blob — chráni ho aj filter class v cleanup
-                mime
+                blob.mime
             ],
         )?;
         tx.execute(
@@ -2573,7 +2958,7 @@ impl Store {
              meta_version = meta_version + 1 WHERE id = ?1",
             params![
                 channel_id.as_slice(),
-                media_id,
+                blob.media_id,
                 account_id.as_slice(),
                 now
             ],
@@ -2849,9 +3234,122 @@ impl Store {
         pending_if_no_invite: bool,
         invite_token: Option<&[u8; 32]>,
     ) -> Result<RegOutcome, RegError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let outcome = Self::register_account_in(
+            &tx,
+            username,
+            pass_hash,
+            now,
+            admin_candidate,
+            require_invite,
+            pending_if_no_invite,
+            invite_token,
+        )?;
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    /// **MYHSN-29 (oprava atómovosti):** celá registrácia — kontrola
+    /// device kľúča, spotreba pozvánky, pravidlo prvého admina, INSERT
+    /// účtu, display name aj INSERT device kľúča — beží v **jednej
+    /// transakcii**, takže pri akomkoľvek zlyhaní nevznikne ani účet, ani
+    /// spotrebovaná pozvánka, ani čiastočne nastavené meno.
+    ///
+    /// Prečo to nemôže obaliť handler: SQLite nepozná vnorené
+    /// transakcie a každá store funkcia si otvára vlastnú
+    /// `unchecked_transaction` — preto je celá sekvencia tu a handler ju
+    /// volá **raz**. `set_display_name` a `attest_device_key` ostávajú
+    /// verejné (používajú ich iné cesty: `PATCH /me`, `POST /devices`),
+    /// len sa pri registrácii nevolajú.
+    ///
+    /// Dve veci sú zámerne:
+    /// * **Kontrola kľúča pred INSERT účtu** a **bez ohľadu na
+    ///   `revoked_at`** — schéma má `device_keys.public_key UNIQUE` aj
+    ///   pre revokované kľúče (rozhodnutie D-26), takže keby kontrola
+    ///   hľadala len aktívne kľúče, revokovaný kľúč by kontrolou prešiel
+    ///   a INSERT by aj tak spadol na unikátnom obmedzení.
+    /// * **Poradie chýb:** `DeviceKeyTaken` skôr než `UsernameTaken` —
+    ///   obsadený kľúč sa zmenou mena nevyrieši a používateľ by zbytočne
+    ///   skúšal ďalšie mená.
+    ///
+    /// `admin_approved`: čakajúci účet kľúč **dostane** (rovnako ako
+    /// doteraz, len v tej istej transakcii); pri obsadenom kľúči
+    /// nevznikne žiadny čakajúci účet. Pravidlo prvého admina ostáva
+    /// vnútri transakcie, takže pri obsadenom kľúči `has_admin`
+    /// ostane `false`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_account_with_device(
+        &mut self,
+        username: &str,
+        pass_hash: &str,
+        now: u64,
+        admin_candidate: bool,
+        require_invite: bool,
+        pending_if_no_invite: bool,
+        invite_token: Option<&[u8; 32]>,
+        display_name: Option<&str>,
+        device_pub: &DevicePublicKey,
+        device_label: &str,
+    ) -> Result<(RegOutcome, DeviceRow), RegError> {
+        use RegError::*;
+        let tx = self.conn.unchecked_transaction()?;
+
+        // 0) kontrola kľúča skôr, než transakcia niečo zmení (pozvánka
+        //    ostane nedotknutá, účet nevznikne)
+        if Self::device_key_owner_in(&tx, device_pub)?.is_some() {
+            return Err(DeviceKeyTaken);
+        }
+
+        let outcome = Self::register_account_in(
+            &tx,
+            username,
+            pass_hash,
+            now,
+            admin_candidate,
+            require_invite,
+            pending_if_no_invite,
+            invite_token,
+        )?;
+
+        // B8: voliteľné meno v tej istej transakcii (MYHSN-29) —
+        // rovnaký UPDATE ako `set_display_name`, len bez vlastnej transakcie
+        if let Some(name) = display_name {
+            tx.execute(
+                "UPDATE accounts SET display_name = ?2 WHERE id = ?1",
+                params![outcome.account.id.as_slice(), name],
+            )?;
+        }
+
+        let device = Self::insert_device_key_in(
+            &tx,
+            &outcome.account.id,
+            device_pub,
+            device_label,
+            now,
+        )?;
+        tx.commit()?;
+        Ok((outcome, device))
+    }
+
+    /// **MYHSN-29:** jadro registrácie (pozvánka + pravidlo prvého
+    /// admina + INSERT účtu) beží v transakcii, ktorú otvoril volajúci.
+    /// SQLite nepozná vnorené transakcie, preto je jadro samostatná
+    /// funkcia nad `Transaction` a obe verejné cesty
+    /// ([`Store::register_account`], [`Store::register_account_with_device`])
+    /// ju len obalia vlastnou transakciou.
+    #[allow(clippy::too_many_arguments)]
+    fn register_account_in(
+        tx: &rusqlite::Transaction<'_>,
+        username: &str,
+        pass_hash: &str,
+        now: u64,
+        admin_candidate: bool,
+        require_invite: bool,
+        pending_if_no_invite: bool,
+        invite_token: Option<&[u8; 32]>,
+    ) -> Result<RegOutcome, RegError> {
         use RegError::*;
         let username = username.trim().to_string();
-        let tx = self.conn.unchecked_transaction()?;
         let id: AccountId = crate::auth::random_32();
 
         // 1) spotreba pozvánky (single-use + expirácia), ak bola poslaná
@@ -2900,7 +3398,6 @@ impl Store {
             }
             return Err(Store(e.into()));
         }
-        tx.commit()?;
         Ok(RegOutcome {
             account: Account {
                 id,
@@ -2913,6 +3410,65 @@ impl Store {
             pending: status == 1,
             invite_consumed,
             became_admin,
+        })
+    }
+
+    /// **MYHSN-29:** účet, ktorému device kľúč patrí — **bez ohľadu na
+    /// `revoked_at`**, lebo schéma drží `public_key UNIQUE` aj pre
+    /// revokované kľúče (D-26). Verzia nad transakciou volajúceho;
+    /// mimo transakcie je to [`Store::account_for_device`].
+    fn device_key_owner_in(
+        tx: &rusqlite::Transaction<'_>,
+        public_key: &DevicePublicKey,
+    ) -> Result<Option<[u8; 32]>, StoreError> {
+        Ok(tx
+            .query_row(
+                "SELECT account_id FROM device_keys WHERE public_key = ?1",
+                params![public_key.0.as_slice()],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .ok()
+            .map(|raw| arr32(&raw)))
+    }
+
+    /// **MYHSN-29:** INSERT riadku `device_keys` v transakcii volajúceho
+    /// — zdieľané s [`Store::attest_device_key`]. Normalizácia popisku a
+    /// konflikt s UNIQUE sú jediné miesto, kde sa robia.
+    fn insert_device_key_in(
+        tx: &rusqlite::Transaction<'_>,
+        account_id: &[u8; 32],
+        public_key: &DevicePublicKey,
+        label: &str,
+        now: u64,
+    ) -> Result<DeviceRow, StoreError> {
+        let label = {
+            let l = label.trim();
+            if l.is_empty() {
+                "zariadenie".to_string()
+            } else {
+                l.chars().take(64).collect()
+            }
+        };
+        if let Err(e) = tx.execute(
+            "INSERT INTO device_keys (account_id, public_key, label, attested_at) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![account_id.as_slice(), public_key.0.as_slice(), label, now as i64],
+        ) {
+            if is_constraint_violation(&e) {
+                return Err(StoreError::DeviceKeyTaken);
+            }
+            return Err(StoreError::Sql(e));
+        }
+        let row_id = tx.last_insert_rowid();
+        Ok(DeviceRow {
+            id: row_id,
+            key: DeviceKey {
+                account_id: *account_id,
+                public_key: *public_key,
+                label,
+                attested_at: now,
+                revoked_at: None,
+            },
         })
     }
 
@@ -3020,9 +3576,12 @@ impl Store {
                 return Ok(id);
             }
         }
-        // `POST /channels` je bez auth — meno „system“ si môže nárokovať
-        // hocikto skôr ako my. Hľadáme voľné meno (rozhodnutie O5: filtruje
-        // sa podľa ID z meta, nie podľa mena).
+        // Meno „system“ si mohol nárokovať niekto iný: pred MYHSN-118 bol
+        // `POST /channels` bez auth a staršie DB takýto kanál skutočne
+        // obsahujú. Hľadáme voľné meno (rozhodnutie O5: filtruje sa podľa
+        // ID z meta, nie podľa mena). Obrana ostáva aj po MYHSN-118 — kanál
+        // teraz síce založí len admin/moderátor s `MANAGE_CHANNELS`, ale ten
+        // môže „system“ obsadiť tiež.
         let mut name = "system".to_string();
         for i in 2..=64u32 {
             let taken: i64 = tx.query_row(
@@ -3059,14 +3618,92 @@ impl Store {
         Ok(id)
     }
 
+    /// WI 102 (D-89): vytvor predvolený **diskusný** kanál „Všeobecné“ —
+    /// rovnaký vzor ako [`Self::ensure_system_channel`], volá `main` pri
+    /// štarte hneď za ním.
+    ///
+    /// **Diskusný kanál** definujeme presne tým, čo apka ukazuje v zozname:
+    /// kind `wall | chat | mixed` (nie `Ledger` — ten je kniha financii,
+    /// z `GET /channels` je von, api.rs `list_channels`) a `owner IS NULL`
+    /// (nie group/DM kanál, F14c) a **nie** systémový kanál (ID z meta
+    /// `system_channel_id`, rozhodnutie O5: filtrujeme podľa ID, nie mena).
+    ///
+    /// Aditívne a idempotentné: kanál založí **len** ak uzol nemá žiadny
+    /// diskusný kanál. Založil-li používateľ vlastný, nepridá sa nič ani po
+    /// reštarte. Uzol kanály nikdy nemaze (`DELETE FROM channels` v kóde
+    /// nie je, pozri `count_group_channels`), takže raz vytvorený kanál
+    /// podmienku už nikdy nesplní znova. Vracia `None`, ak nič nevzniklo.
+    ///
+    /// Kind je `Mixed` (D-10): nástienka aj živý chat — rovnaký druh ako
+    /// systémový kanál; odlišuje sa ID (nie je v meta `system_channel_id`),
+    /// nie druhom. Kanál je `mirrorable` (D-19), čo pre komunitný kanál
+    /// federácie pomáha.
+    pub fn ensure_default_discussion_channel(&mut self) -> Result<Option<ChannelId>, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let created = Self::ensure_default_discussion_channel_in(&tx)?;
+        tx.commit()?;
+        Ok(created)
+    }
+
+    /// Transakčná vnútorná varianta — rovnaký tvar ako
+    /// [`Self::ensure_system_channel_in`]. ID a soľ derivuje
+    /// [`Self::create_channel_in`] (counter v meta + blake3), teda presne
+    /// tou istou deriváciou ako každý iný kanál uzla.
+    fn ensure_default_discussion_channel_in(
+        tx: &rusqlite::Transaction<'_>,
+    ) -> Result<Option<ChannelId>, StoreError> {
+        // O5: systémový kanál poznáme podľa ID z meta, nie podľa mena.
+        let system: Option<ChannelId> =
+            Self::meta_get_in(tx, META_SYSTEM_CHANNEL)?.as_deref().map(arr32);
+        // Diskusný kanál = nie Ledger (kniha financii, z GET /channels von),
+        // nie group/DM (owner IS NULL, F14c) a nie systémový kanál.
+        let others: i64 = match system {
+            Some(sid) => tx.query_row(
+                "SELECT COUNT(1) FROM channels \
+                 WHERE kind != ?1 AND owner IS NULL AND id != ?2",
+                params![ChannelKind::Ledger.code() as i64, sid.as_slice()],
+                |r| r.get(0),
+            )?,
+            None => tx.query_row(
+                "SELECT COUNT(1) FROM channels WHERE kind != ?1 AND owner IS NULL",
+                params![ChannelKind::Ledger.code() as i64],
+                |r| r.get(0),
+            )?,
+        };
+        if others > 0 {
+            return Ok(None);
+        }
+        // `channels.name` je v schéme UNIQUE: meno môže obsadiť kanál, ktorý
+        // diskusný **nie** je (ledger kniha, systémový kanál). Hľadáme voľné
+        // meno rovnako ako `ensure_system_channel_in` — mená sa len pridávajú,
+        // existujúce kanály sa nemenia.
+        let mut name = DEFAULT_DISCUSSION_CHANNEL_NAME.to_string();
+        for i in 2..=64u32 {
+            let taken: i64 = tx.query_row(
+                "SELECT COUNT(1) FROM channels WHERE name = ?1",
+                params![name],
+                |r| r.get(0),
+            )?;
+            if taken == 0 {
+                break;
+            }
+            name = format!("{DEFAULT_DISCUSSION_CHANNEL_NAME}-{i}");
+        }
+        let ch = Self::create_channel_in(tx, &name, ChannelKind::Mixed, None, false)?;
+        Ok(Some(ch.id))
+    }
+
     /// Append **uzlom podpisovanej** obálky do ľubovoľného kanála v rámci
     /// otvorenej transakcie: alokácia seq, author = operačný kľúč uzla,
     /// podpis tela aj pečiatky, slepý hash so soľou kanála — postup
     /// identický s `ws.rs::process_record` (len bez kontroly device kľúča:
     /// autorom je uzol sám, O9). Pôvodný názov `append_system_record_in`
     /// sedel len na audit rolí; F14c píše ten istý postup aj audity skupín
-    /// do group kanálov, preto všeobecný názov.
-    fn append_node_record_in(
+    /// do group kanálov, preto všeobecný názov. **F18a:** `pub(crate)` —
+    /// modul Financie píše uzlom podpísané `fin.op` z REST (book_create,
+    /// settings_update, member_add/remove) v tej istej transakcii ako
+    /// zmenu projekcie.
+    pub(crate) fn append_node_record_in(
         tx: &rusqlite::Transaction<'_>,
         channel: &ChannelId,
         payload: &Payload,
@@ -3277,15 +3914,449 @@ impl Store {
             Some(p) => self.meta_set(META_POLICY, p.as_bytes()),
         }
     }
+
+    // --- F17a (MYHSN-71): mechanizmus modulov (D-36 / D-37 / D-38) -------
+
+    /// Vytvor tabuľku `module_schema` (idempotentné). Volá sa z
+    /// `from_connection` **za** `migrate()`, teda mimo stroja
+    /// `PRAGMA user_version` — pozri D-38 a komentár pri `migrate()`.
+    fn ensure_module_schema(&self) -> Result<(), StoreError> {
+        self.conn.execute_batch(MODULE_SCHEMA_DDL)?;
+        Ok(())
+    }
+
+    /// Per-uzol stav modulu perzistentný v `meta` (rovnaký vzor ako
+    /// override politiky registrácie, O11): `None` = žiadna runtime zmena,
+    /// teda platí default z TOML `[modules.<id>] enabled`. Runtime zmena
+    /// cez admin API má prednosť a **prežije reštart** (kritérium DoD (a)).
+    pub fn module_state_override(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .meta_get(&module_meta_key(MODULE_STATE_PREFIX, id))?
+            .map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// Nastav (alebo zmaž, `None`) per-uzol stav modulu.
+    pub fn set_module_state_override(
+        &mut self,
+        id: &str,
+        state: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let key = module_meta_key(MODULE_STATE_PREFIX, id);
+        match state {
+            None => {
+                self.conn.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+                Ok(())
+            }
+            Some(s) => self.meta_set(&key, s.as_bytes()),
+        }
+    }
+
+    /// Runtime override **limitov** modulu perzistentný v `meta`
+    /// (**F17b, MYHSN-72**). `None` = žiadna zmena, teda platí to, čo je v
+    /// TOML `[modules.<id>]`. Rovnaká cesta ako [`Self::module_state_override`]:
+    /// per-uzol, preží reštart, admin API k nej nesmie pristupovať inak ako
+    /// overením voči deklarácii modulu (to robí `ModulesState`, nie úložňa —
+    /// úložňa nevie, čo modul pripúšťa).
+    pub fn module_limits_override(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .meta_get(&module_meta_key(MODULE_LIMITS_PREFIX, id))?
+            .map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// Nastav (alebo zmaž, `None`) runtime override limitov. Hodnota je JSON
+    /// objekt; validáciu voči deklarácii modulu robí volajúci
+    /// (`ModulesState::effective_limits`), nie úložňa.
+    pub fn set_module_limits_override(
+        &mut self,
+        id: &str,
+        json: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let key = module_meta_key(MODULE_LIMITS_PREFIX, id);
+        match json {
+            None => {
+                self.conn.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+                Ok(())
+            }
+            Some(j) => self.meta_set(&key, j.as_bytes()),
+        }
+    }
+
+    /// Dôvod stavu `error` (zlyhaná migrácia, modul novší než binárka) —
+    /// pre `GET /admin/modules`. `None` = modul nie je v chybe.
+    pub fn module_error_detail(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .meta_get(&module_meta_key(MODULE_ERROR_PREFIX, id))?
+            .map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// Ulož (alebo zmaž, `None`) dôvod chyby modulu.
+    pub fn set_module_error_detail(
+        &mut self,
+        id: &str,
+        detail: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let key = module_meta_key(MODULE_ERROR_PREFIX, id);
+        match detail {
+            None => {
+                self.conn.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+                Ok(())
+            }
+            Some(d) => self.meta_set(&key, d.as_bytes()),
+        }
+    }
+
+    /// Záznam o poslednom exporte modulu (JSON reťazec z `meta`). `None` =
+    /// modul sa nikdy neexportoval — `purge` vtedy nesmie prejsť (D-36).
+    pub fn module_export_record(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .meta_get(&module_meta_key(MODULE_EXPORT_PREFIX, id))?
+            .map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// Ulož (alebo zmaž, `None`) záznam o exporte modulu. `purge` ho
+    /// **spotrebuje** — po purge už nesmie zostať platný.
+    pub fn set_module_export_record(
+        &mut self,
+        id: &str,
+        record: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let key = module_meta_key(MODULE_EXPORT_PREFIX, id);
+        match record {
+            None => {
+                self.conn.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+                Ok(())
+            }
+            Some(r) => self.meta_set(&key, r.as_bytes()),
+        }
+    }
+
+    /// Riadky `module_schema` modulu `(version, state)` vzostupne.
+    pub fn module_schema_rows(
+        &self,
+        id: &str,
+    ) -> Result<Vec<(i64, String)>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT version, state FROM module_schema WHERE module_id = ?1 ORDER BY version")?;
+        let rows = stmt.query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(StoreError::from)
+    }
+
+    /// Najvyššia **aplikovaná** verzia schémy modulu (0 = modul ešte
+    /// nemigroval). Riadky so `state = 'error'` sa nepočítajú — presne
+    /// preto tabuľka `state` má: zlyhanie sa nesmie tváriť ako verzia.
+    pub fn module_applied_version(&self, id: &str) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM module_schema WHERE module_id = ?1 AND state = 'applied'",
+            params![id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// **Jediná cesta k migrácii modulu** (D-38): všetky chýbajúce migrácie
+    /// v **jednej** transakcii. Kľúče správania:
+    ///
+    /// - **rad migrácií musí byť súvislý 1,2,3… bez medzier**, žiadna
+    ///   deklarovaná verzia nesmie byť nad `binary_version` a každá verzia pod
+    ///   aplikovanou hlavou musí byť skutočne aplikovaná. Porušenie je `Gap` /
+    ///   `AboveBinary` / `UnappliedBelowHead` a modul sa vypne na `error`
+    ///   (D-62: poradie verzií sa musí rovnať poradiu merge).
+    /// - `stored > binary_version` → modul je **novší než binárka**:
+    ///   `state = error`, modul je vypnutý, uzol **nabehne** (žiadna panika).
+    /// - zlyhanie SQL → rollback, riadok so `state = 'error'`, `state =
+    ///   error` v `meta`, modul ostáva vypnutý a **jadro beží ďalej**.
+    /// - úspech → riadky so `state = 'applied'`; runtime override sa **nemení**
+    ///   (aby migrácia nezapla modul, ktorého admin vypnul), len sa zmaže
+    ///   stará chyba.
+    ///
+    /// Vráti verziu, na ktorú schéma modulu dosiahla.
+    pub fn apply_module_migrations(
+        &mut self,
+        id: &str,
+        binary_version: i64,
+        migrations: &[myhsn_core::modules::ModuleMigration],
+    ) -> Result<i64, ModuleMigrationError> {
+        use ModuleMigrationError::*;
+        let stored = self.module_applied_version(id)?;
+
+        // „modul je novší než binárka“ — D-38: nikdy nie pád uzla
+        if stored > binary_version {
+            let detail = format!(
+                "modul {id} ma aplikovanu verziu {stored}, binarka pozna len {binary_version}"
+            );
+            self.set_module_state_override(id, Some("error"))?;
+            self.set_module_error_detail(id, Some(&detail))?;
+            return Err(NewerThanBinary { stored, binary_version });
+        }
+
+        // --- D-62: poradie verzií sa musí rovnať poradiu merge ---------------
+        //
+        // Rozkaz riaditeľa 2026-11-20 (WI 56): „Do !37 doplň test poradia
+        // migrácií. Ak V4 bez V3 nezlyhá hlasno, oprav to." Dovtedjší filter
+        // nižšie tri poruchy **ticho prehltil** — dôkaz je v testoch `d62_*`:
+        // rad s medzerou vrátil `Ok(4)` a v DB vznikla tabuľka vyššej migrácie
+        // bez nižšej; DB s hlavou 4 bez aplikovanej V3 vrátila `Ok(4)` a V3 sa
+        // nikdy nevykonala. Oboje je **tichá korupcia schémy**, nie šum.
+        // Kontrola beží **pred** akoukoľvek SQL prácou: chyba je v číslování,
+        // nie v SQL, takže sa nesmie aplikovať ani časť radu.
+        let mut sorted: Vec<&myhsn_core::modules::ModuleMigration> = migrations.iter().collect();
+        sorted.sort_by_key(|m| m.version);
+        for (expected, m) in (1_i64..).zip(sorted.iter()) {
+            if m.version != expected {
+                let detail = format!(
+                    "modul {id}: rad migracii ma medzeru, deklarovana v{} ocakavali sme v{expected} \
+                     (poradie verzií sa musi rovnať poradiu merge)",
+                    m.version
+                );
+                self.set_module_state_override(id, Some("error"))?;
+                self.set_module_error_detail(id, Some(&detail))?;
+                return Err(Gap {
+                    got: m.version,
+                    expected,
+                });
+            }
+        }
+        if let Some(above) = sorted.iter().find(|m| m.version > binary_version) {
+            let detail = format!(
+                "modul {id}: deklarovana migracia v{} je nad verziu binarky {binary_version} \
+                 (navys schema_version, inak by sa migracia ticho preskocila)",
+                above.version
+            );
+            self.set_module_state_override(id, Some("error"))?;
+            self.set_module_error_detail(id, Some(&detail))?;
+            return Err(AboveBinary {
+                version: above.version,
+                binary_version,
+            });
+        }
+        // (c) DB, ktorej hlava preskočila verziu, ktorú binárka pozná: každá
+        // verzia pod hlavou musí byť skutočne aplikovaná. Inak by `stored`
+        // zakryl chýbajúcu migráciu navždy (filter `version > stored`).
+        let applied: std::collections::BTreeSet<i64> = self
+            .module_schema_rows(id)?
+            .into_iter()
+            .filter(|(_, state)| state == "applied")
+            .map(|(v, _)| v)
+            .collect();
+        if let Some(missing) = (1..=stored).find(|v| !applied.contains(v)) {
+            let detail = format!(
+                "modul {id}: hlava schemy je {stored}, ale migracia v{missing} nie je aplikovana \
+                 (tiche preskocenie — zle poradie merge alebo chyba v cislovani)"
+            );
+            self.set_module_state_override(id, Some("error"))?;
+            self.set_module_error_detail(id, Some(&detail))?;
+            return Err(UnappliedBelowHead {
+                version: missing,
+                stored,
+            });
+        }
+
+        let pending: Vec<&myhsn_core::modules::ModuleMigration> = migrations
+            .iter()
+            .filter(|m| m.version > stored && m.version <= binary_version)
+            .collect();
+        if pending.is_empty() {
+            return Ok(stored);
+        }
+
+        // prechodný stav `migrating` — viditeľný v manifeste, po výsledku sa
+        // nahradí (úspech: obnovíme pôvodný override, chyba: `error`)
+        let before = self.module_state_override(id)?;
+        self.set_module_state_override(id, Some("migrating"))?;
+
+        // SQL práca v samostatnom bloku: `Transaction` požičiava
+        // `self.conn` a nesmie presahovať ďalšie volania `&mut self`
+        // (rusqlite drží požičané spojenie). Vráti buď zoznam aplikovaných
+        // verzií, alebo `(verzia, dôvod)` prvého zlyhania.
+        let outcome: Result<Vec<i64>, (i64, String)> = {
+            let tx = self.conn.unchecked_transaction()?;
+            let mut done: Vec<i64> = Vec::new();
+            let mut failed: Option<(i64, String)> = None;
+            for m in &pending {
+                match tx.execute_batch(m.sql).and_then(|_| {
+                    tx.execute(
+                        "INSERT INTO module_schema (module_id, version, state) \
+                         VALUES (?1, ?2, 'applied') \
+                         ON CONFLICT(module_id, version) DO UPDATE SET state = 'applied'",
+                        params![id, m.version],
+                    )
+                }) {
+                    Ok(_) => done.push(m.version),
+                    Err(e) => {
+                        failed = Some((m.version, e.to_string()));
+                        break;
+                    }
+                }
+            }
+            match failed {
+                // rollback: tx sa zahodí, žiadny riadok `applied` neprežije
+                Some(f) => {
+                    drop(tx);
+                    Err(f)
+                }
+                None => match tx.commit() {
+                    Ok(()) => Ok(done),
+                    Err(e) => Err((pending[0].version, format!("commit: {e}"))),
+                },
+            }
+        };
+
+        let versions = match outcome {
+            Err((version, reason)) => {
+                // riadok s `error` sa píše **mimo** transakcie — musí prežiť
+                // rollback, inak by chyba migrácie bola nezistiteľná
+                self.conn.execute(
+                    "INSERT INTO module_schema (module_id, version, state) \
+                     VALUES (?1, ?2, 'error') \
+                     ON CONFLICT(module_id, version) DO UPDATE SET state = 'error'",
+                    params![id, version],
+                )?;
+                self.set_module_state_override(id, Some("error"))?;
+                let detail = format!("migracia {id} v{version} zlyhala: {reason}");
+                self.set_module_error_detail(id, Some(&detail))?;
+                return Err(Migration { version, reason });
+            }
+            Ok(v) => v,
+        };
+
+        // úspech: zmaž starú chybu a obnov override, ktorý sem nepatrí chyba
+        self.set_module_error_detail(id, None)?;
+        let was_error = before.as_deref() == Some("error");
+        self.restore_module_state(id, if was_error { None } else { before.as_deref() })?;
+        Ok(versions.last().copied().unwrap_or(stored))
+    }
+
+    /// Obnova per-uzol stavu po migrácii (`None` = žiadny override).
+    fn restore_module_state(&mut self, id: &str, state: Option<&str>) -> Result<(), StoreError> {
+        self.set_module_state_override(id, state)
+    }
+
+    /// **Jediná cesta ku zmene stavu modulu z admin API** (vzor
+    /// `apply_role_change`, O8): zmena stavu v `meta` **a** auditný záznam
+    /// do systémového kanála v jednej transakcii. Vráti opečiatkovanú
+    /// obálku auditu — WS broadcast volá volajúci **po** commite.
+    ///
+    /// `new_state = None` je akcia, ktorá stav nemení (`purge`): napíše sa
+    /// len audit.
+    pub fn apply_module_change(
+        &mut self,
+        module: &str,
+        action: &str,
+        new_state: Option<myhsn_core::modules::ModuleState>,
+        by: Option<([u8; 32], [u8; 32])>,
+    ) -> Result<Envelope, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some(s) = new_state {
+            Self::meta_set_in(&tx, &module_meta_key(MODULE_STATE_PREFIX, module), s.as_str().as_bytes())?;
+            // zmaž dôvod chyby, ak nejaký bol (stav už nie je `error`)
+            tx.execute(
+                "DELETE FROM meta WHERE key = ?1",
+                params![module_meta_key(MODULE_ERROR_PREFIX, module)],
+            )?;
+        }
+        let channel = Self::ensure_system_channel_in(&tx)?;
+        let (by_acc, by_dev) = by.unwrap_or(([0u8; 32], [0u8; 32]));
+        let payload = Payload::ModuleChange {
+            module: module.to_string(),
+            action: action.to_string(),
+            by: by_acc,
+            by_device: by_dev,
+            detail: None,
+        };
+        let env = Self::append_node_record_in(&tx, &channel, &payload)?;
+        tx.commit()?;
+        Ok(env)
+    }
+
+    /// **MYHSN-72 (admin endpoint limitov):** runtime override limitov
+    /// **a** audit s predtým/potom v **jednej** transakcii — ten istý vzor
+    /// O8 ako [`Self::apply_module_change`]. Kľúčové pravidlo tohto endpointu:
+    /// **audit nie je príloha, je to súčasť zápisu.**
+    ///
+    /// Poradie vnútri transakcie je zámerné a je to to, čo robí atómovosť
+    /// overiteľnou: (1) append auditu, (2) zápis override do `meta`,
+    /// (3) commit. Ak zlyhá ktokoľvek z toho — najmä append auditu —
+    /// `tx` sa **necommitne** a rusqlite ho pri dropu vráti späť, takže
+    /// `meta` obsahuje pôvodné limity. Test
+    /// `f17c_limits_audit_failure_keeps_limits` to dokazuje deterministicky:
+    /// druhý konektor drží write-lock, append padne na `SQLITE_BUSY` a
+    /// override zostane nedotknutý.
+    ///
+    /// `override_json = None` je **reset**: kľúč `module_limits:<id>` sa z
+    /// `meta` vymaže a modul sa vráti k TOML / deklarovanému defaultu.
+    /// Validáciu voči deklarácii modulu robí volajúci (`ModulesState`),
+    /// úložňa ju nepozná (D-38) — sem smie prísť iba už overená hodnota.
+    pub fn apply_module_limits_change(
+        &mut self,
+        module: &str,
+        override_json: Option<&str>,
+        detail: &str,
+        by: Option<([u8; 32], [u8; 32])>,
+    ) -> Result<Envelope, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        // (1) audit SKÔR než dáta: keby append neprešiel, k zápisu limitov
+        //     vôbec nedôjde a nie je čo vracať. (Transakcia by to zvládla aj
+        //     obrátene, ale takto je invariant „audit pred zápisom“ čitateľný
+        //     priamo v poradí príkazov.)
+        let channel = Self::ensure_system_channel_in(&tx)?;
+        let (by_acc, by_dev) = by.unwrap_or(([0u8; 32], [0u8; 32]));
+        let payload = Payload::ModuleChange {
+            module: module.to_string(),
+            action: "limits".to_string(),
+            by: by_acc,
+            by_device: by_dev,
+            detail: Some(detail.to_string()),
+        };
+        let env = Self::append_node_record_in(&tx, &channel, &payload)?;
+        // (2) až po audite sa prepíšu limity
+        let key = module_meta_key(MODULE_LIMITS_PREFIX, module);
+        match override_json {
+            None => {
+                tx.execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+            }
+            Some(j) => Self::meta_set_in(&tx, &key, j.as_bytes())?,
+        }
+        // (3) buď oboje, alebo nič
+        tx.commit()?;
+        Ok(env)
+    }
+
+    /// **Okno do spojenia pre dáta modulu.** Modul si drží vlastné tabuľky
+    /// a jadro o nich nič nevie — bez tohto okna by každá routa modulu
+    /// potrebovala vlastnú metódu v `store.rs`, čo je presne to, čomu D-38
+    /// chce vyhnúť („jadro sa nesmie prerábať“). SQL aj parametre prichádzajú
+    /// z modulu; zámok na úložni drží volajúci.
+    pub fn module_conn(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
+    /// **F18a (MYHSN-76):** čítacie okno do spojenia. Stavová brána modulu
+    /// Financie (`pre_append_check`) beží cez `&Store` (WS relácia drží
+    /// zámok na čítanie aj zápis); modul potrebuje nahliadnuť do svojich
+    /// tabuliek bez `&mut`.
+    pub fn read_conn(&self) -> &Connection {
+        &self.conn
+    }
     // --- pomocné -------------------------------------------------------
 
-    fn meta_get_in(tx: &rusqlite::Transaction<'_>, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+    fn meta_get_in(
+        tx: &rusqlite::Transaction<'_>,
+        key: &[u8],
+    ) -> Result<Option<Vec<u8>>, StoreError> {
         Ok(tx
-            .query_row("SELECT value FROM meta WHERE key = ?1", params![key], |row| row.get(0))
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
             .ok())
     }
 
-    fn meta_set_in(tx: &rusqlite::Transaction<'_>, key: &[u8], value: &[u8]) -> Result<(), StoreError> {
+    fn meta_set_in(
+        tx: &rusqlite::Transaction<'_>,
+        key: &[u8],
+        value: &[u8],
+    ) -> Result<(), StoreError> {
         tx.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![key, value],
@@ -4585,7 +5656,17 @@ mod tests {
             .unwrap();
         let ch = store.create_channel("nastienka", myhsn_core::channel::ChannelKind::Wall).unwrap();
         store
-            .put_channel_cover(&ch.id, &acc.id, "cov1", "image/jpeg", 2_000_000, &[0xCC; 32], now)
+            .put_channel_cover(
+                &ch.id,
+                &acc.id,
+                &NewCoverBlob {
+                    media_id: "cov1",
+                    mime: "image/jpeg",
+                    size: 2_000_000,
+                    hash: &[0xCC; 32],
+                },
+                now,
+            )
             .unwrap();
         assert_eq!(
             store.active_media_bytes(&acc.id, now).unwrap(),
@@ -4641,7 +5722,17 @@ mod tests {
         let now = 2_000i64;
 
         let u1 = store
-            .put_channel_cover(&ch.id, &acc.id, "cov-a", "image/jpeg", 100, &[0xA1; 32], now)
+            .put_channel_cover(
+                &ch.id,
+                &acc.id,
+                &NewCoverBlob {
+                    media_id: "cov-a",
+                    mime: "image/jpeg",
+                    size: 100,
+                    hash: &[0xA1; 32],
+                },
+                now,
+            )
             .unwrap();
         assert_eq!(u1.meta_version, 1);
         assert_eq!(u1.old_media_id, None);
@@ -4656,7 +5747,17 @@ mod tests {
 
         // výmena: starý riadok preč, nový tam, meta_version 2
         let u2 = store
-            .put_channel_cover(&ch.id, &acc.id, "cov-b", "image/png", 200, &[0xB2; 32], now + 10)
+            .put_channel_cover(
+                &ch.id,
+                &acc.id,
+                &NewCoverBlob {
+                    media_id: "cov-b",
+                    mime: "image/png",
+                    size: 200,
+                    hash: &[0xB2; 32],
+                },
+                now + 10,
+            )
             .unwrap();
         assert_eq!(u2.old_media_id.as_deref(), Some("cov-a"));
         assert_eq!(u2.meta_version, 2);
@@ -4721,7 +5822,17 @@ mod tests {
 
         // referencované: obálka + avatar
         store
-            .put_channel_cover(&ch.id, &acc.id, "cov-ref", "image/jpeg", 10, &[0x11; 32], now)
+            .put_channel_cover(
+                &ch.id,
+                &acc.id,
+                &NewCoverBlob {
+                    media_id: "cov-ref",
+                    mime: "image/jpeg",
+                    size: 10,
+                    hash: &[0x11; 32],
+                },
+                now,
+            )
             .unwrap();
         store
             .put_account_avatar(&acc.id, "av-ref", "image/png", 10, &[0x22; 32], now)
@@ -4738,7 +5849,16 @@ mod tests {
         // av-orphan už bol zmazaný predchádzajúcim PUT-om; pridajme novú sirotu
         // priamo INSERT-om triedy 2 bez ukazovateľa
         store
-            .insert_media_row_raw("cov-orphan", &acc.id, 10, &[0x55; 32], now, i64::MAX, 2, Some("image/jpeg"))
+            .insert_media_row_raw(&MediaRowRaw {
+                id: "cov-orphan",
+                account_id: &acc.id,
+                size: 10,
+                hash: &[0x55; 32],
+                created_at: now,
+                expires_at: i64::MAX,
+                class: 2,
+                mime: Some("image/jpeg"),
+            })
             .unwrap();
         // pominuteľný nechá sweep na pokoji
         store
@@ -4826,6 +5946,91 @@ mod tests {
         // cudzie meno sa nikdy nepovýši
         s2.register_account("cudzinec", "h", 2, false, false, false, None).unwrap();
         assert!(!s2.bootstrap_admin_at_startup("cudzinec").unwrap());
+    }
+
+    /// **MYHSN-29:** `register_account_with_device` je celá registrácia v
+    /// **jednej** transakcii. Obsadený kľúč → `DeviceKeyTaken` bez účtu a
+    /// bez spotrebovanej pozvánky; revokovaný kľúč je tiež obsadený
+    /// (schéma drží `public_key UNIQUE` aj pre `revoked_at NOT NULL`,
+    /// D-26); display name sa uloží v tej istej transakcii.
+    #[test]
+    fn register_account_with_device_is_atomic_and_checks_revoked_key() {
+        let path = temp_db("myhsn29-atomic-register");
+        let mut store = Store::open(&path).unwrap();
+        let creator = [7u8; 32];
+        let pk = DevicePublicKey::from_seed(&[0x9a; 32]);
+
+        let (_id, invite) = store
+            .create_invite(Some("prva".into()), creator, 1, None)
+            .unwrap();
+        let (o, device) = store
+            .register_account_with_device(
+                "alice",
+                "h",
+                2,
+                false,
+                true,
+                false,
+                Some(&invite),
+                Some("Alice"),
+                &pk,
+                "mobil",
+            )
+            .unwrap();
+        assert!(o.invite_consumed, "pozvánka sa spotrebuje");
+        assert_eq!(device.key.public_key, pk);
+        assert_eq!(device.key.label, "mobil");
+        assert_eq!(
+            store.account_by_id(&o.account.id).unwrap().unwrap().display_name.as_deref(),
+            Some("Alice"),
+            "display_name patri do tej istej transakcie"
+        );
+        assert_eq!(store.device_account_if_active(&pk.0).unwrap(), Some(o.account.id));
+
+        // druhý účet s tým istým kľúčom: konflikt skôr než meno, žiadny
+        // účet, žiadna spotreba druhej pozvánky
+        let (id2, invite2) = store
+            .create_invite(Some("druha".into()), creator, 3, None)
+            .unwrap();
+        let err = store
+            .register_account_with_device(
+                "bob",
+                "h",
+                4,
+                false,
+                true,
+                false,
+                Some(&invite2),
+                Some("Bob"),
+                &pk,
+                "mobil",
+            )
+            .unwrap_err();
+        assert!(matches!(err, RegError::DeviceKeyTaken));
+        assert!(store.account_by_username("bob").unwrap().is_none());
+        assert_eq!(store.list_users_admin().unwrap().len(), 1, "zlyhana registracia neprida ucet");
+        let invites = store.list_invites(None).unwrap();
+        let unused = invites.iter().find(|i| i.id == id2).unwrap();
+        assert!(unused.used_by.is_none(), "pozvánka musi ostat nepoužita");
+
+        // revokovaný kľúč je stále obsadený — kontrola kopíruje schému
+        store.revoke_device(&o.account.id, device.id, 5).unwrap();
+        assert!(store.device_account_if_active(&pk.0).unwrap().is_none());
+        let err = store
+            .register_account_with_device("cara", "h", 6, false, false, false, None, None, &pk, "x")
+            .unwrap_err();
+        assert!(matches!(err, RegError::DeviceKeyTaken));
+        assert!(store.account_by_username("cara").unwrap().is_none());
+
+        // voľný kľúč + voľné meno: registrácia prejde aj bez pozvánky a
+        // bez mena (žiadny UPDATE navyše)
+        let free = DevicePublicKey::from_seed(&[0x9b; 32]);
+        let (o2, d2) = store
+            .register_account_with_device("druha", "h", 7, false, false, false, None, None, &free, "")
+            .unwrap();
+        assert_eq!(d2.key.label, "zariadenie", "prázdny popisek má default");
+        assert_eq!(store.account_by_id(&o2.account.id).unwrap().unwrap().display_name, None);
+        assert_eq!(store.list_devices(&o2.account.id).unwrap().len(), 1);
     }
 
     #[test]
@@ -4980,6 +6185,181 @@ mod tests {
             .unwrap();
         assert_eq!(env.blind_hash, ch.blind(&env.body_hash));
         assert!(env.validate().is_ok(), "node-authored obálka prejde validate()");
+    }
+
+    // =====================================================================
+    // WI 102 (D-89): predvolený diskusný kanál „Všeobecné“ pri
+    // inicializácii uzla — prvé spustenie, opakované spustenie,
+    // zásah do existujúceho, migrácia (existujúca DB ponechá kanály)
+    // =====================================================================
+
+    /// Diskusné kanály pohľadom úložne: nie systémový (ID z meta), nie
+    /// `Ledger`, nie group (`owner IS NOT NULL`) — presne množina, ktorú
+    /// apka zobrazuje v zozname kanálov.
+    fn discussion_channels(store: &Store) -> Vec<Channel> {
+        let system = store.system_channel_id().unwrap();
+        let owners: std::collections::HashMap<ChannelId, Option<Option<[u8; 32]>>> =
+            store.channel_owners().unwrap().into_iter().collect();
+        store
+            .list_channels()
+            .unwrap()
+            .into_iter()
+            .filter(|c| Some(c.id) != system)
+            .filter(|c| c.kind != ChannelKind::Ledger)
+            .filter(|c| !matches!(owners.get(&c.id), Some(Some(Some(_)))))
+            .collect()
+    }
+
+    /// Snímka kanálov pre porovnanie pred/po (id, meno, druh, epocha).
+    fn channel_snapshot(store: &Store) -> Vec<([u8; 32], String, &'static str, u64)> {
+        store
+            .list_channels()
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.id, c.name, c.kind.as_str(), c.node_epoch))
+            .collect()
+    }
+
+    #[test]
+    fn default_discussion_channel_created_on_first_init() {
+        let path = temp_db("wi102-first");
+        let mut store = Store::open(&path).unwrap();
+        let sys = store.ensure_system_channel().unwrap();
+        let created = store.ensure_default_discussion_channel().unwrap();
+        let def = created.expect("čerstvý uzol musí dostať predvolený kanál");
+        assert_ne!(def, sys, "predvolený kanál nie je systémový kanál");
+        let ch = store.get_channel(&def).unwrap().unwrap();
+        assert_eq!(ch.name, "Všeobecné");
+        assert_eq!(ch.kind, ChannelKind::Mixed);
+        // systémový kanál je stále prítomný a stále typovo/ID odlíšený:
+        // ID držíme v meta (O5), apka ho podľa neho skrýva
+        assert_eq!(store.system_channel_id().unwrap(), Some(sys));
+        let sys_ch = store.get_channel(&sys).unwrap().unwrap();
+        assert_eq!(sys_ch.name, "system");
+        // práve jeden diskusný kanál
+        let disc = discussion_channels(&store);
+        assert_eq!(disc.len(), 1, "práve jeden diskusný kanál: {disc:?}");
+        assert_eq!(disc[0].name, "Všeobecné");
+    }
+
+    #[test]
+    fn default_discussion_channel_idempotent_across_restarts() {
+        let path = temp_db("wi102-restart");
+        let first_id;
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.ensure_system_channel().unwrap();
+            first_id = store.ensure_default_discussion_channel().unwrap().expect("vznikol");
+            // opakované volanie v tom istom behu
+            assert_eq!(store.ensure_default_discussion_channel().unwrap(), None);
+            assert_eq!(store.ensure_default_discussion_channel().unwrap(), None);
+        }
+        // „reštart“ uzla: znovu `Store::open` (migračný rebríček beží,
+        // už na `SCHEMA_VERSION` → no-op) a inicializácia dvakrát
+        for _ in 0..2 {
+            let mut store = Store::open(&path).unwrap();
+            store.ensure_system_channel().unwrap();
+            assert_eq!(
+                store.ensure_default_discussion_channel().unwrap(),
+                None,
+                "opakované spustenie nesmie vytvoriť druhý kanál"
+            );
+            let disc = discussion_channels(&store);
+            assert_eq!(disc.len(), 1, "stále práve jeden diskusný kanál: {disc:?}");
+            assert_eq!(disc[0].id, first_id, "id kanála je stabilné");
+            assert_eq!(disc[0].name, "Všeobecné");
+        }
+    }
+
+    #[test]
+    fn default_discussion_channel_skipped_when_user_channel_exists() {
+        let path = temp_db("wi102-user");
+        let user;
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.ensure_system_channel().unwrap();
+            user = store.create_channel("Komunita", ChannelKind::Wall).unwrap();
+            assert_eq!(
+                store.ensure_default_discussion_channel().unwrap(),
+                None,
+                "používateľský kanál existuje → nič sa nepridáva"
+            );
+            let disc = discussion_channels(&store);
+            assert_eq!(disc.len(), 1);
+            assert_eq!(disc[0].id, user.id, "kanál používateľa je nedotknutý");
+            assert!(store.list_channels().unwrap().iter().all(|c| c.name != "Všeobecné"));
+        }
+        // ani po reštarte sa nepridá
+        let mut store = Store::open(&path).unwrap();
+        store.ensure_system_channel().unwrap();
+        assert_eq!(store.ensure_default_discussion_channel().unwrap(), None);
+        assert_eq!(discussion_channels(&store).len(), 1);
+    }
+
+    #[test]
+    fn default_discussion_channel_ignores_ledger_and_group_channels() {
+        // Ledger (kniha financii) a group/DM kanál apka na domovskej
+        // obrazovke nezobrazuje — diskusné kanály nie sú, predvolený
+        // kanál teda vzniknúť **má**.
+        let path = temp_db("wi102-guard");
+        let mut store = Store::open(&path).unwrap();
+        store.ensure_system_channel().unwrap();
+        let owner = acct(&mut store, "wi102owner");
+        store
+            .create_group_channel("dm-priatelia", ChannelKind::Chat, &owner, "wi102owner", (owner, [1u8; 32]))
+            .unwrap();
+        store.create_ledger_channel("kniha-vseobecna", &owner).unwrap();
+        assert!(
+            store.ensure_default_discussion_channel().unwrap().is_some(),
+            "ledger a group nie sú diskusné kanály — predvolený musí vzniknúť"
+        );
+        let disc = discussion_channels(&store);
+        assert_eq!(disc.len(), 1);
+        assert_eq!(disc[0].name, "Všeobecné");
+    }
+
+    #[test]
+    fn default_discussion_channel_migration_keeps_existing_channels() {
+        // Existujúca DB s dátami: kanály, účty aj auditné obálky v
+        // systémovom kanáli. Po znovuotvorení (migračný rebríček beží —
+        // už na `SCHEMA_VERSION`, teda no-op) a inicializácii MUSIA
+        // existujúce kanály zostať identické (id, meno, druh, epocha).
+        let path = temp_db("wi102-migr");
+        let before: Vec<([u8; 32], String, &'static str, u64)>;
+        {
+            let mut store = Store::open(&path).unwrap();
+            store.ensure_system_channel().unwrap();
+            store.create_channel("Komunita", ChannelKind::Wall).unwrap();
+            store.create_channel("Pleteniny", ChannelKind::Chat).unwrap();
+            // dáta: admin + auditný záznam v systémovom kanáli
+            let admin = store
+                .register_account("wi102admin", "h", 1, true, false, false, None)
+                .unwrap()
+                .account
+                .id;
+            let moderator = store
+                .register_account("wi102mod", "h", 1, false, false, false, None)
+                .unwrap()
+                .account
+                .id;
+            store
+                .apply_role_change(&moderator, 1, 1, false, Some((admin, [1u8; 32])))
+                .unwrap();
+            before = channel_snapshot(&store);
+            assert_eq!(before.len(), 3, "systémový + 2 používateľské kanály");
+        }
+        let mut store = Store::open(&path).unwrap();
+        store.ensure_system_channel().unwrap();
+        assert_eq!(
+            store.ensure_default_discussion_channel().unwrap(),
+            None,
+            "diskusné kanály existujú → inicializácia nepridáva nič"
+        );
+        assert_eq!(
+            channel_snapshot(&store),
+            before,
+            "migrácia + inicializácia nesmie zmeniť existujúce kanály"
+        );
     }
 
     // =====================================================================
@@ -5515,5 +6895,569 @@ mod tests {
             store.channel_transfer_owner(&ch.id, &member, 1, by),
             Err(ChannelError::AccountInactive)
         ));
+    }
+
+    // --- F17a (MYHSN-71): mechanizmus modulov, D-36 / D-37 / D-38 --------
+
+    /// **D-38 (kritérium DoD (d)):** mechanizmus modulov **nesmie** siahnuť na
+    /// stroj schémy jadra. `SCHEMA_VERSION` ostáva 6, `PRAGMA user_version` po
+    /// otvorení DB je 6 a jediná nová tabuľka je `module_schema` — aditívna a
+    /// mimo `user_version`, takže uzol možno vrátiť na staršiu binárku
+    /// (fatálny guard `SchemaTooNew` stojí práve na tomto čísle).
+    #[test]
+    fn f17a_core_schema_machine_untouched_by_module_mechanism() {
+        assert_eq!(SCHEMA_VERSION, 6, "jadrova schéma sa nesmie prerabat (D-38)");
+        let store = Store::open_in_memory().unwrap();
+        let v: i64 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, SCHEMA_VERSION, "user_version jadra sa nesmie dvihnúť");
+        let tables: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('module_schema','hello_item','f17a_bad')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            tables, 1,
+            "mimo jadra pribudne LEN tabulka module_schema (D-38)"
+        );
+    }
+
+    /// **Kritérium DoD (d):** migrácie modulu prebehnu, sú idempotentné a ich
+    /// riadky majú `state = 'applied'`. Dáta modulu prežívajú reopen uzla
+    /// (`disable` nemaže — D-36), lebo tabuľka patrí modulu a žije v DB.
+    #[cfg(feature = "module-hello")]
+    #[test]
+    fn f17a_module_migrations_apply_once_and_survive_reopen() {
+        use myhsn_core::modules::Module as _;
+        let path = temp_db("f17a-mig");
+        let m = &crate::modules::hello::HELLO;
+        {
+            let mut store = Store::open(&path).unwrap();
+            let v = store
+                .apply_module_migrations(m.id(), m.version(), &m.migrations())
+                .unwrap();
+            assert_eq!(v, m.version());
+            assert_eq!(store.module_applied_version("hello").unwrap(), m.version());
+            assert_eq!(
+                store.module_schema_rows("hello").unwrap(),
+                vec![(m.version(), "applied".to_string())]
+            );
+            // tabuľka modulu existuje a dá sa do nej písať
+            store
+                .module_conn()
+                .execute(
+                    "INSERT INTO hello_item (label, qty, created) VALUES ('rohliky', 2, 0)",
+                    [],
+                )
+                .unwrap();
+            // druhá aplikácia je no-op — žiadny duplicitný riadok, žiadne
+            // opätovné CREATE (migrácie musia byť opakovateľné pri reštarte)
+            let v2 = store
+                .apply_module_migrations(m.id(), m.version(), &m.migrations())
+                .unwrap();
+            assert_eq!(v2, m.version());
+            assert_eq!(store.module_schema_rows("hello").unwrap().len(), 1);
+        }
+        // reopen uzla: stav schémy je v DB, dáta sú na mieste
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.module_applied_version("hello").unwrap(),
+            m.version(),
+            "aplikovana verzia sa nesmie stratit reopenom"
+        );
+        let rows: i64 = store
+            .module_conn()
+            .query_row("SELECT COUNT(1) FROM hello_item", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "davta modulu prezivaju restart uzla");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// **Kritérium DoD (d):** zlyhanie migrácie = `state = error`, modul
+    /// vypnutý, **jadro nabehne a slúži**. Rollback musí zahodiť aj čiastočné
+    /// DDL, inak by zlyhaná migrácia zanechala polovicu schémy.
+    #[test]
+    fn f17a_failed_module_migration_sets_error_and_node_survives() {
+        let mut store = Store::open_in_memory().unwrap();
+        let migrations = vec![
+            myhsn_core::modules::ModuleMigration {
+                version: 1,
+                sql: "CREATE TABLE f17a_bad (id INTEGER PRIMARY KEY);",
+            },
+            myhsn_core::modules::ModuleMigration {
+                version: 2,
+                sql: "TOTALLY NOT SQL;",
+            },
+        ];
+        let err = store
+            .apply_module_migrations("f17a", 2, &migrations)
+            .expect_err("chybna migracia musi vratit chybu");
+        assert!(matches!(
+            err,
+            ModuleMigrationError::Migration { version: 2, .. }
+        ));
+        assert_eq!(
+            store.module_state_override("f17a").unwrap().as_deref(),
+            Some("error"),
+            "zlyhana migracia musi modul vypnut state=error"
+        );
+        assert!(store.module_error_detail("f17a").unwrap().is_some());
+        assert_eq!(
+            store.module_applied_version("f17a").unwrap(),
+            0,
+            "rollback: ziadna verzia sa nesme tvorit ako aplikovana"
+        );
+        assert_eq!(
+            store.module_schema_rows("f17a").unwrap(),
+            vec![(2, "error".to_string())],
+            "riadok s errorom musi prezit rollback (inak je chyba nezistitelna)"
+        );
+        let partial: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = 'f17a_bad'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(partial, 0, "transakcia musi rollbacknut aj CREATE TABLE");
+
+        // jadro žije ďalej — kanál vznikne bez problémov (D-38: modul nesmie
+        // stiahnuť uzol pod seba)
+        let ch = store.create_channel("zije", ChannelKind::Wall).unwrap();
+        assert_eq!(store.get_channel(&ch.id).unwrap().unwrap().name, "zije");
+    }
+
+    /// **Kritérium DoD (d):** „modul je novší než binárka“ → `state = error`,
+    /// nikdy **pád uzla**. Staršia binárka musí s DB prežiť (rollback release).
+    #[test]
+    fn f17a_module_newer_than_binary_is_error_not_crash() {
+        let mut store = Store::open_in_memory().unwrap();
+        // DB obsahuje verziu 7, ktorú táto binárka nepozná (binárka má 3)
+        store
+            .conn
+            .execute(
+                "INSERT INTO module_schema (module_id, version, state) \
+                 VALUES ('f17a', 7, 'applied')",
+                [],
+            )
+            .unwrap();
+        let err = store
+            .apply_module_migrations("f17a", 3, &[])
+            .expect_err("novsi modul nez binarka musi hlasit chybu");
+        assert!(matches!(
+            err,
+            ModuleMigrationError::NewerThanBinary {
+                stored: 7,
+                binary_version: 3
+            }
+        ));
+        assert_eq!(
+            store.module_state_override("f17a").unwrap().as_deref(),
+            Some("error")
+        );
+        let detail = store.module_error_detail("f17a").unwrap().unwrap();
+        assert!(
+            detail.contains('7') && detail.contains('3'),
+            "detail musi operatovi povedat cisla: {detail}"
+        );
+        // uzol slúži ďalej
+        store.create_channel("po-error", ChannelKind::Wall).unwrap();
+    }
+
+    // --- D-62: poradie migrácií sa musí rovnať poradiu merge -----------------
+    //
+    // Rozkaz riaditeľa 2026-11-20 (WI 56): „Do !37 doplň test poradia
+    // migrácií. Ak V4 bez V3 nezlyhá hlasno, oprav to."
+    //
+    // Dôvod nie je kozmetický. Ladicu financie tvoria V1..V5 a ich číslovanie
+    // **musí** zodpovedať poradiu merge (!35 = V3, !38 = V4, !37 = V5).
+    // Dovtedjší filter `version > stored && version <= binary_version` tri
+    // poruchy **ticho preskočí**:
+    //   (a) medzera v deklarovanom rade — V4 sa aplikuje na DB, kde V3 nie je;
+    //   (b) deklarovaná verzia nad `binary_version` — zabudnuté navýšenie
+    //       `FIN_SCHEMA_VERSION`, migrácia sa nikdy neprevedie;
+    //   (c) nižšia verziu, ktorú binárka pozná, ale v DB aplikovaná nie je,
+    //       lebo `stored` je už vyššie — presne to vznikne pri zlom poradí
+    //       merge (V5 skôr než V4).
+    // Všetky tri sú **tichá korupcia schémy**: DB má tabuľky vyššej migrácie
+    // bez tabuliek nižšej a uzol sa tvári, že je migrované.
+
+    /// Pomocník testov D-62: migračný záznam s platnou SQL.
+    fn d62_mig(version: i64, sql: &'static str) -> myhsn_core::modules::ModuleMigration {
+        myhsn_core::modules::ModuleMigration { version, sql }
+    }
+
+    /// (a) Rad s medzerou nesmie prejsť. Pred opravou sa V4 ticho aplikovalo
+    /// na DB bez V3 a funkcia vrátila `Ok(4)`.
+    #[test]
+    fn d62_migration_gap_fails_loudly() {
+        let mut store = Store::open_in_memory().unwrap();
+        let migrations = vec![
+            d62_mig(1, "CREATE TABLE d62_a (id INTEGER PRIMARY KEY);"),
+            d62_mig(2, "CREATE TABLE d62_b (id INTEGER PRIMARY KEY);"),
+            d62_mig(4, "CREATE TABLE d62_d (id INTEGER PRIMARY KEY);"),
+        ];
+        let err = store
+            .apply_module_migrations("d62gap", 4, &migrations)
+            .expect_err("rad s medzerou (chyba v3) musi padnut hlasne, nie ticho");
+        assert!(
+            matches!(err, ModuleMigrationError::Gap { got: 4, expected: 3 }),
+            "inakym variantom chyby to nie je overene: {err:?}"
+        );
+        assert_eq!(
+            store.module_state_override("d62gap").unwrap().as_deref(),
+            Some("error"),
+            "modul sa musi vypnut na state=error"
+        );
+        let detail = store.module_error_detail("d62gap").unwrap().unwrap();
+        assert!(
+            detail.contains('4') && detail.contains('3'),
+            "detail musi operatovi povedat cisla: {detail}"
+        );
+        assert_eq!(
+            store.module_applied_version("d62gap").unwrap(),
+            0,
+            "ziadna verzia sa nesmie tvarit aplikovanou"
+        );
+        assert_eq!(
+            store
+                .module_conn()
+                .query_row(
+                    "SELECT COUNT(1) FROM sqlite_master \
+                     WHERE type = 'table' AND name = 'd62_d'",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            0,
+            "medzerova migracia nesmie zanechat tabulku vyssiej verzie"
+        );
+        // D-38: uzol sluzi dalej, aj ked je modul vypnuty
+        store.create_channel("d62-po-gap", ChannelKind::Wall).unwrap();
+    }
+
+    /// (b) Migrácia nad `binary_version` sa nesmie ticho vynechať.
+    #[test]
+    fn d62_migration_above_binary_fails_loudly() {
+        let mut store = Store::open_in_memory().unwrap();
+        let migrations = vec![
+            d62_mig(1, "CREATE TABLE d62_ab1 (id INTEGER PRIMARY KEY);"),
+            d62_mig(2, "CREATE TABLE d62_ab2 (id INTEGER PRIMARY KEY);"),
+            d62_mig(3, "CREATE TABLE d62_ab3 (id INTEGER PRIMARY KEY);"),
+        ];
+        // binarka poznava len 2, modul deklaruje 3
+        let err = store
+            .apply_module_migrations("d62above", 2, &migrations)
+            .expect_err("migracia nad binary_version sa nesme ticho preskocit");
+        assert!(
+            matches!(
+                err,
+                ModuleMigrationError::AboveBinary {
+                    version: 3,
+                    binary_version: 2
+                }
+            ),
+            "inakym variantom chyby to nie je overene: {err:?}"
+        );
+        assert_eq!(
+            store.module_applied_version("d62above").unwrap(),
+            0,
+            "chyba je v cislovani, nie v SQL — nesmu sa aplikovat ani nizsie verzie"
+        );
+        store.create_channel("d62-po-above", ChannelKind::Wall).unwrap();
+    }
+
+    /// (c) Hlava schémy je 4, ale V3 nikdy aplikovaná nebola. Takto vyzerá
+    /// skutočná DB po zlom poradí merge, preto riadky vkládame priamo.
+    #[test]
+    fn d62_unapplied_version_below_head_fails_loudly() {
+        let mut store = Store::open_in_memory().unwrap();
+        for v in [1i64, 2, 4] {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO module_schema (module_id, version, state) \
+                     VALUES ('d62order', ?1, 'applied')",
+                    rusqlite::params![v],
+                )
+                .unwrap();
+        }
+        let migrations = vec![
+            d62_mig(1, "CREATE TABLE d62_o1 (id INTEGER PRIMARY KEY);"),
+            d62_mig(2, "CREATE TABLE d62_o2 (id INTEGER PRIMARY KEY);"),
+            d62_mig(3, "CREATE TABLE d62_o3 (id INTEGER PRIMARY KEY);"),
+            d62_mig(4, "CREATE TABLE d62_o4 (id INTEGER PRIMARY KEY);"),
+        ];
+        let err = store
+            .apply_module_migrations("d62order", 4, &migrations)
+            .expect_err("hlava 4 bez aplikovanej v3 musi padnut hlasne");
+        assert!(
+            matches!(
+                err,
+                ModuleMigrationError::UnappliedBelowHead {
+                    version: 3,
+                    stored: 4
+                }
+            ),
+            "inakym variantom chyby to nie je overene: {err:?}"
+        );
+        assert_eq!(
+            store.module_state_override("d62order").unwrap().as_deref(),
+            Some("error"),
+            "modul sa musi vypnut na state=error"
+        );
+        store.create_channel("d62-po-order", ChannelKind::Wall).unwrap();
+    }
+
+    /// Pozitívna poistka: oprava nesmie nadávať na platný súvislý rad.
+    #[test]
+    fn d62_contiguous_ladder_still_applies() {
+        let mut store = Store::open_in_memory().unwrap();
+        let migrations = vec![
+            d62_mig(1, "CREATE TABLE d62_ok1 (id INTEGER PRIMARY KEY);"),
+            d62_mig(2, "CREATE TABLE d62_ok2 (id INTEGER PRIMARY KEY);"),
+            d62_mig(3, "CREATE TABLE d62_ok3 (id INTEGER PRIMARY KEY);"),
+            d62_mig(4, "CREATE TABLE d62_ok4 (id INTEGER PRIMARY KEY);"),
+        ];
+        assert_eq!(
+            store.apply_module_migrations("d62ok", 4, &migrations).unwrap(),
+            4,
+            "suvysly rad musi prejst — oprava nesme odmietat platny stav"
+        );
+        assert_eq!(
+            store.apply_module_migrations("d62ok", 4, &migrations).unwrap(),
+            4,
+            "druhy beh nema nic nove, ale ani chybu"
+        );
+        assert!(
+            store.module_error_detail("d62ok").unwrap().is_none(),
+            "uspech nesme nechat stat dovod chyby"
+        );
+    }
+
+    /// Zlyhanie nie je kľúč na krku: po opravenej migrácii sa `error` zmaže,
+    /// verzia pribudne a **runtime prepínač admina** sa nesmie stratiť.
+    #[test]
+    fn f17a_retry_after_error_clears_error_and_keeps_admin_toggle() {
+        let mut store = Store::open_in_memory().unwrap();
+        let broken = vec![myhsn_core::modules::ModuleMigration {
+            version: 1,
+            sql: "NOT SQL;",
+        }];
+        assert!(store.apply_module_migrations("f17a", 1, &broken).is_err());
+        assert_eq!(
+            store.module_state_override("f17a").unwrap().as_deref(),
+            Some("error")
+        );
+
+        // admin modul explicitne vypne — jeho voľba má prednosť pred migráciou
+        store
+            .set_module_state_override("f17a", Some("disabled"))
+            .unwrap();
+
+        let fixed = vec![myhsn_core::modules::ModuleMigration {
+            version: 1,
+            sql: "CREATE TABLE f17a_ok (id INTEGER PRIMARY KEY);",
+        }];
+        let v = store.apply_module_migrations("f17a", 1, &fixed).unwrap();
+        assert_eq!(v, 1);
+        assert!(
+            store.module_error_detail("f17a").unwrap().is_none(),
+            "uspech musi zmazat dovod chyby"
+        );
+        assert_eq!(
+            store.module_state_override("f17a").unwrap().as_deref(),
+            Some("disabled"),
+            "migracia nesmie sama zapnut modul, ktory admin vypnul"
+        );
+        assert_eq!(
+            store.module_schema_rows("f17a").unwrap(),
+            vec![(1, "applied".to_string())],
+            "error riadok sa musi prepisť na applied"
+        );
+    }
+
+    /// **Kritérium DoD (g) na úrovni úložne:** `disable` je len prepínač v
+    /// `meta` — tabuľka ani riadky modulu sa nesmú hýbať.
+    #[test]
+    fn f17a_disable_is_a_toggle_only_and_keeps_module_rows() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .conn
+            .execute_batch("CREATE TABLE f17a_data (id INTEGER PRIMARY KEY, label TEXT);")
+            .unwrap();
+        store
+            .conn
+            .execute("INSERT INTO f17a_data (label) VALUES ('dane')", [])
+            .unwrap();
+
+        store.set_module_state_override("f17a", Some("disabled")).unwrap();
+        let rows: i64 = store
+            .conn
+            .query_row("SELECT COUNT(1) FROM f17a_data", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "disable nemaže dáta (D-36)");
+        let table: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = 'f17a_data'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(table, 1, "disable nemaže ani tabuľku modulu");
+
+        // zapnutie vráti modul bez akéhokoľvek presunu dát
+        store.set_module_state_override("f17a", Some("enabled")).unwrap();
+        let rows: i64 = store
+            .conn
+            .query_row("SELECT COUNT(1) FROM f17a_data", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    // --- MYHSN-72: admin endpoint limitov — atómovosť zápisu + audit -----
+
+    /// **Spätná kompatibilita auditu:** `apply_module_change` (F17a akcie
+    /// `enable`/`disable`/`purge`) kóduje `ModuleChange` aritou 5 — bez
+    /// `detail`. Nová cesta limitov píše aritu 6. Staré audity teda majú
+    /// nezmenený hash a čítajú sa ďalej.
+    #[test]
+    fn f17c_state_audit_keeps_arity5_limits_audit_arity6() {
+        let mut store = Store::open_in_memory().unwrap();
+        let old = store
+            .apply_module_change("hello", "disable", Some(myhsn_core::modules::ModuleState::Disabled), None)
+            .unwrap();
+        let old_body = old.body_bytes.clone();
+        assert_eq!(&old_body[..2], &[0x85, 0x0d], "F17a audit = array(5), druh 13");
+
+        let new = store
+            .apply_module_limits_change("hello", Some(r#"{"max_items": 7}"#), r#"{"changed":{}}"#, None)
+            .unwrap();
+        assert_eq!(&new.body_bytes[..2], &[0x86, 0x0d], "limits audit = array(6), druh 13");
+
+        // oba sa dekodujú; starý má detail None, nový má detail
+        match old.payload().unwrap() {
+            Payload::ModuleChange { action, detail, .. } => {
+                assert_eq!(action, "disable");
+                assert!(detail.is_none(), "stary audit nema detail");
+            }
+            other => panic!("ocakavan ModuleChange, got {other:?}"),
+        }
+        match new.payload().unwrap() {
+            Payload::ModuleChange { action, detail, .. } => {
+                assert_eq!(action, "limits");
+                assert_eq!(detail.as_deref(), Some(r#"{"changed":{}}"#));
+            }
+            other => panic!("ocakavan ModuleChange, got {other:?}"),
+        }
+    }
+
+    /// **Atómovosť (DoD (4)):** zmena limitov v `meta` a append auditu sú
+    /// jeden celok. Ak zlyhá **audit**, limity sa **nesmú aplikovať**.
+    ///
+    /// Zlyhanie nie je simulované hackom — je to skutočná cesta, ktorou
+    /// uzol padá pri konkurencii o úložňu: druhý konektor drží write-lock
+    /// (`BEGIN IMMEDIATE`) a append auditu narazí na `SQLITE_BUSY` (žiadny
+    /// `busy_timeout` tu nie je nastavený). Test tvrdí presne to, čo vyžaduje
+    /// zadanie: **audit nie je appendnutý → limity zostali pôvodné** — a
+    /// navyše, že po uvoľnení zámku ten istý zápis prejde normálne.
+    #[test]
+    fn f17c_limits_audit_failure_keeps_limits() {
+        let path = temp_db("f17c-atomic");
+        let mut store = Store::open(&path).unwrap();
+
+        // východiskový stav: override `max_items = 50`, systémový kanál
+        // existuje (aby prvý write v tx bol až append auditu)
+        store
+            .apply_module_limits_change("hello", Some(r#"{"max_items": 50}"#), r#"{"changed":{}}"#, None)
+            .unwrap();
+        assert_eq!(
+            store.module_limits_override("hello").unwrap().as_deref(),
+            Some(r#"{"max_items": 50}"#)
+        );
+        let records_before: i64 =
+            store.conn.query_row("SELECT COUNT(1) FROM records", [], |r| r.get(0)).unwrap();
+
+        // blokujúci konektor si vezme write-lock
+        let blocker = Connection::open(&path).unwrap();
+        blocker.pragma_update(None, "journal_mode", "WAL").unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        // zápis MUSÍ zlyhať a MUSÍ nechať limity nedotknuté
+        let err = store
+            .apply_module_limits_change("hello", Some(r#"{"max_items": 1}"#), r#"{"changed":{}}"#, None)
+            .expect_err("audit pri write-locke zlyha");
+        assert!(
+            matches!(err, StoreError::Sql(_)),
+            "ocakavana sqlite chyba, got {err:?}"
+        );
+        assert_eq!(
+            store.module_limits_override("hello").unwrap().as_deref(),
+            Some(r#"{"max_items": 50}"#),
+            "neaplikovany audit NESMIE zmenit limity (DoD (4))"
+        );
+        let records_after: i64 =
+            store.conn.query_row("SELECT COUNT(1) FROM records", [], |r| r.get(0)).unwrap();
+        assert_eq!(records_after, records_before, "neaplikovany audit nenenecha riadok");
+
+        // po uvoľnení zámku ten istý zápis prejde — išlo o zlyhanie, nie o
+        // trvalý zákaz
+        drop(blocker);
+        store
+            .apply_module_limits_change("hello", Some(r#"{"max_items": 1}"#), r#"{"changed":{}}"#, None)
+            .unwrap();
+        assert_eq!(
+            store.module_limits_override("hello").unwrap().as_deref(),
+            Some(r#"{"max_items": 1}"#)
+        );
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}-wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    }
+
+    /// **Reset (DoD (2)):** `override_json = None` vymaže kľúč z `meta`,
+    /// teda modul sa vráti k TOML / deklarovanému defaultu — a aj reset má
+    /// audit.
+    #[test]
+    fn f17c_limits_reset_deletes_meta_key_and_audits() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .apply_module_limits_change("hello", Some(r#"{"max_items": 7}"#), r#"{"a":1}"#, None)
+            .unwrap();
+        assert!(store.module_limits_override("hello").unwrap().is_some());
+
+        store.apply_module_limits_change("hello", None, r#"{"reset":["max_items"]}"#, None).unwrap();
+        assert_eq!(
+            store.module_limits_override("hello").unwrap(),
+            None,
+            "reset vymaze kľúč — platí znova TOML/default"
+        );
+
+        // audit existuje a je čitateľný (kind 13, action limits)
+        let env = store
+            .conn
+            .query_row(
+                "SELECT raw FROM records WHERE kind = 13 ORDER BY node_seq DESC LIMIT 1",
+                [],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .map(|raw| Envelope::decode(&raw).unwrap())
+            .unwrap();
+        match env.payload().unwrap() {
+            Payload::ModuleChange { action, detail, .. } => {
+                assert_eq!(action, "limits");
+                assert_eq!(detail.as_deref(), Some(r#"{"reset":["max_items"]}"#));
+            }
+            other => panic!("ocakavan ModuleChange, got {other:?}"),
+        }
     }
 }

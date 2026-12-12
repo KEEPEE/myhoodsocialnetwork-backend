@@ -1,0 +1,64 @@
+{
+  "book_currency": {
+    "as_of": null,
+    "converted": [
+      {
+        "amount_minor": "10000",
+        "currency": "EUR",
+        "currency_scale": 2,
+        "key": "2025-01",
+        "rate": "1",
+        "rate_date": null
+      },
+      {
+        "amount_minor": "5000",
+        "currency": "USD",
+        "currency_scale": 2,
+        "key": "2025-01",
+        "rate": "0.85",
+        "rate_date": "2025-01-01"
+      }
+    ],
+    "currency": "EUR",
+    "currency_scale": 2,
+    "excluded": [
+      {
+        "amount_minor": "5000",
+        "currency": "JPY",
+        "currency_scale": 0,
+        "key": "2025-01",
+        "pair": "JPY/EUR",
+        "reason": "book_rate_missing"
+      }
+    ],
+    "rate_source": "fin_book_rate_history",
+    "total_minor": "14250"
+  },
+  "count": 3,
+  "group_by": "month",
+  "groups": [
+    {
+      "amount_minor": "10000",
+      "currency": "EUR",
+      "currency_scale": 2,
+      "key": "2025-01",
+      "tx_count": 1
+    },
+    {
+      "amount_minor": "5000",
+      "currency": "JPY",
+      "currency_scale": 0,
+      "key": "2025-01",
+      "tx_count": 1
+    },
+    {
+      "amount_minor": "5000",
+      "currency": "USD",
+      "currency_scale": 2,
+      "key": "2025-01",
+      "tx_count": 1
+    }
+  ],
+  "limit": 200,
+  "truncated": false
+}

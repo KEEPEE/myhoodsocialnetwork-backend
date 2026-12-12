@@ -1,0 +1,4 @@
+{
+  "code": "keyset_incomplete",
+  "error": "cursor je dvojica (after_tx_id, after_invoice_id) — chýba druhá časť"
+}

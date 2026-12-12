@@ -1,0 +1,44 @@
+{
+  "schema": "mmex-expected/1",
+  "fixture": "shares_v1_18_upgraded_1_9_4.mmb",
+  "source": "mmex_reports",
+  "read_from": "MMEX 1.9.4, MMEX lab host (docker mmex-lab, Xvfb + xdotool), 2026-12-02: kopia shares_v1_18.mmb otvorena v 1.9.4 (hlasenie 'database succesfully upgraded to version 21'); zostatky z Account View 'Bezny ucet', 'Portfolio' (Cash Ledger, Account Bal 0.00, Market Value 550.00, Invested 502.50) a 'Akcie ACME'; sucty z Categories > Summary (All); pocet transakcii z Dashboard",
+  "as_of": "2025-12-31",
+  "db_version": {
+    "user_version": 21,
+    "dataversion": "3"
+  },
+  "account_balances": [
+    {
+      "account": "Bezny ucet",
+      "currency": "EUR",
+      "balance_minor": 497000,
+      "scale": 100
+    },
+    {
+      "account": "Portfolio",
+      "currency": "EUR",
+      "balance_minor": 0,
+      "scale": 100
+    },
+    {
+      "account": "Akcie ACME",
+      "currency": "EUR",
+      "balance_minor": -50250,
+      "scale": 100
+    }
+  ],
+  "category_totals_by_year": [
+    {
+      "category": "Bills:Internet",
+      "year": 2025,
+      "total_minor": -3000,
+      "scale": 100
+    }
+  ],
+  "counts": {
+    "accounts": 3,
+    "transactions": 2,
+    "stocks": 1
+  }
+}

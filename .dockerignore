@@ -1,0 +1,18 @@
+# MYHSN-149: keep the Docker build context small and reproducible.
+# Never let build artefacts or node data leak into the image build.
+target/
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.git/
+.gitlab/
+.gitlab-ci.yml
+web/
+docs/
+Dockerfile
+docker-compose.yml
+.dockerignore

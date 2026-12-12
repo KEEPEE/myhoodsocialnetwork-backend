@@ -28,6 +28,13 @@ pub enum ChannelKind {
     Chat = 1,
     /// Zmiešaný kanál — replikuje sa aj živé vysielanie.
     Mixed = 2,
+    /// **F18a (MYHSN-76, D-35):** kanál financií (`ledger`) — jedna kniha =
+    /// jeden kanál, do ktorého patria len záznamy `fin.op` (kind 15).
+    /// Vytvára ho **výhradne** modul `finance` cez `POST /m/finance/books`;
+    /// bežné cesty (`POST /channels`, group) ho nesmú vytvoriť, inak by sa
+    /// dal obísť gating modulu. Kanál sa **nikdy nezrkadlí ani nefederuje**
+    /// (`mirrorable` = false, M9 + D-19).
+    Ledger = 3,
 }
 
 impl ChannelKind {
@@ -40,6 +47,7 @@ impl ChannelKind {
             0 => Some(ChannelKind::Wall),
             1 => Some(ChannelKind::Chat),
             2 => Some(ChannelKind::Mixed),
+            3 => Some(ChannelKind::Ledger),
             _ => None,
         }
     }
@@ -50,21 +58,52 @@ impl ChannelKind {
             ChannelKind::Wall => "wall",
             ChannelKind::Chat => "chat",
             ChannelKind::Mixed => "mixed",
-        }
-    }
-
-    pub fn from_str(s: &str) -> Option<Self> {
-        match s {
-            "wall" => Some(ChannelKind::Wall),
-            "chat" => Some(ChannelKind::Chat),
-            "mixed" => Some(ChannelKind::Mixed),
-            _ => None,
+            ChannelKind::Ledger => "ledger",
         }
     }
 
     /// L1 zrkadlenie (D-19) sa týka len `wall` a `mixed` kanály.
+    ///
+    /// **M9 (MYHSN-72):** toto je jediné miesto, kde je zrkadlenie v repi
+    /// definované — **preprava** zrkadlenia/federácie medzi uzlami zatiaľ nie
+    /// je. Pravidlo M9 navyše vylučuje druhy, ktoré patria modulu, z
+    /// akéhokoľvek zrkadlenia (aj v mirrorable kanáli):
+    /// [`crate::modules::mirror_eligible`].
     pub fn mirrorable(self) -> bool {
         matches!(self, ChannelKind::Wall | ChannelKind::Mixed)
+    }
+}
+
+/// Chyba parsovania druhu kanála z textu (MYHSN-117).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseChannelKindError;
+
+impl std::fmt::Display for ParseChannelKindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("kanál je len wall | chat | mixed | ledger")
+    }
+}
+
+impl std::error::Error for ParseChannelKindError {}
+
+/// Textový → enum zápis druhu kanála (MYHSN-117: `std::str::FromStr`
+/// namiesto voľnej metódy `from_str`, ktorú clippy `should_implement_trait`
+/// považuje za zámenu za trait metódu). Parsovanie je case-sensitive a
+/// akceptuje presne reťazce z [`ChannelKind::as_str`].
+impl std::str::FromStr for ChannelKind {
+    type Err = ParseChannelKindError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "wall" => Ok(ChannelKind::Wall),
+            "chat" => Ok(ChannelKind::Chat),
+            "mixed" => Ok(ChannelKind::Mixed),
+            // F18a (D-35): ledger kanál existuje, ale vytvára ho výhradne
+            // modul finance — textová forma musí byť roundtripovateľná
+            // (as_str ↔ FromStr), inak sa kanál nedá prečítať zo SQL.
+            "ledger" => Ok(ChannelKind::Ledger),
+            _ => Err(ParseChannelKindError),
+        }
     }
 }
 
@@ -136,7 +175,14 @@ impl SeqAllocator {
     }
 
     /// Ďalšie poradie (1, 2, 3, …).
-    pub fn next(&mut self) -> u64 {
+    ///
+    /// MYHSN-117: volané `next` (clippy `should_implement_trait`) sme sa
+    /// vedome **neredukovali** na `Iterator::next`. `SeqAllocator` je
+    /// alokátor nekonečnej postupnosti (saturuje na `u64::MAX`, nikdy
+    /// nekončí), kdežto `Iterator::next` sľubuje `Option<u64>` s `None`
+    /// na konku — sémantiku, ktorú tu nikto nechce a volajúci by sa ticho
+    /// zmenili (`u64` → `Option<u64>`). Miesto toho výstižnejšie meno.
+    pub fn allocate(&mut self) -> u64 {
         let v = self.next;
         self.next = self.next.saturating_add(1);
         v
@@ -268,9 +314,9 @@ mod tests {
     #[test]
     fn allocator_starts_at_one_and_increments() {
         let mut a = SeqAllocator::new();
-        assert_eq!(a.next(), 1);
-        assert_eq!(a.next(), 2);
-        assert_eq!(a.next(), 3);
+        assert_eq!(a.allocate(), 1);
+        assert_eq!(a.allocate(), 2);
+        assert_eq!(a.allocate(), 3);
         assert_eq!(a.peek(), 4);
     }
 
@@ -290,14 +336,14 @@ mod tests {
 
         // stará epocha: seq 1..3
         let mut alloc = SeqAllocator::new();
-        let old: Vec<u64> = (0..3).map(|_| alloc.next()).collect();
+        let old: Vec<u64> = (0..3).map(|_| alloc.allocate()).collect();
         assert_eq!(old, vec![1, 2, 3]);
 
         // obnova zo zálohy
         assert_eq!(ch.restore_new_epoch(), 1);
         let mut alloc = SeqAllocator::new(); // nová epocha => reštart alokátoru
-        assert_eq!(alloc.next(), 1, "seq reštart z 1 v novej epoche");
-        assert_eq!(alloc.next(), 2);
+        assert_eq!(alloc.allocate(), 1, "seq reštart z 1 v novej epoche");
+        assert_eq!(alloc.allocate(), 2);
 
         // ďalšia obnova
         assert_eq!(ch.restore_new_epoch(), 2);
@@ -416,14 +462,42 @@ mod tests {
     /// Druh kanála: kód + textová forma (REST/SQL) + roundtrip.
     #[test]
     fn channel_kind_codecs_roundtrip() {
-        for k in [ChannelKind::Wall, ChannelKind::Chat, ChannelKind::Mixed] {
+        for k in [
+            ChannelKind::Wall,
+            ChannelKind::Chat,
+            ChannelKind::Mixed,
+            ChannelKind::Ledger,
+        ] {
             assert_eq!(ChannelKind::from_code(k.code()), Some(k));
-            assert_eq!(ChannelKind::from_str(k.as_str()), Some(k));
+            assert_eq!(k.as_str().parse::<ChannelKind>(), Ok(k));
         }
-        assert_eq!(ChannelKind::from_str("lol"), None);
+        assert!("lol".parse::<ChannelKind>().is_err());
         assert_eq!(ChannelKind::from_code(9), None);
-        // D-19: chat sa v L1 nezrkadlí
+        // D-19: chat sa v L1 nezrkadlí; F18a (D-35): ledger (kniha) sa
+        // nezrkadlí nikdy — knihy sa nefederujú
         assert!(ChannelKind::Wall.mirrorable() && ChannelKind::Mixed.mirrorable());
         assert!(!ChannelKind::Chat.mirrorable());
+        assert!(!ChannelKind::Ledger.mirrorable());
+    }
+
+    /// **MYHSN-117:** `FromStr` parsováva **rovnakých 5 reťazcov** ako
+    /// odstránená voľná metóda `ChannelKind::from_str` — tri platné
+    /// (`wall`, `chat`, `mixed`) a dva neznáme (`lol`, prázdny reťazec) —
+    /// a na neznámom vstupe zlyhá rovnako (`Err`, nie panika).
+    #[test]
+    fn channel_kind_from_str_parses_same_five_strings() {
+        let cases = [
+            ("wall", Some(ChannelKind::Wall)),
+            ("chat", Some(ChannelKind::Chat)),
+            ("mixed", Some(ChannelKind::Mixed)),
+            ("lol", None),
+            ("", None),
+        ];
+        for (s, expected) in cases {
+            let parsed = s.parse::<ChannelKind>();
+            assert_eq!(parsed.ok(), expected, "reťazec {s:?} sa musí parsovať rovnako ako pred MYHSN-117");
+        }
+        // case-sensitivity zachovaná: stará metóda bola presná, aj trait je
+        assert!("WALL".parse::<ChannelKind>().is_err());
     }
 }

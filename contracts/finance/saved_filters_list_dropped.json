@@ -1,0 +1,27 @@
+{
+  "count": 2,
+  "filters": [
+    {
+      "created_at": 1767225600,
+      "dropped_ids": [
+        "<foreign_account_id>"
+      ],
+      "filter_id": "<filter_id_cudzi>",
+      "last_used_at": null,
+      "name": "cudzi",
+      "params": {}
+    },
+    {
+      "created_at": 1767225600,
+      "dropped_ids": [
+        "<category_id>"
+      ],
+      "filter_id": "<filter_id_zivy>",
+      "last_used_at": null,
+      "name": "zivy",
+      "params": {
+        "account_id": "<account_id>"
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "code": "report_format_unknown",
+  "error": "format 'qif' nie je podporovaný formát; podporované: json, xlsx"
+}

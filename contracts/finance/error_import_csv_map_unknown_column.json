@@ -1,0 +1,4 @@
+{
+  "code": "import_csv_map_unknown_column",
+  "error": "csv: map_unknown_column: stĺpec `Neexistuje` nie je v hlavičke"
+}

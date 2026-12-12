@@ -1,0 +1,4 @@
+{
+  "code": "tx_id_duplicate",
+  "error": "tx_id_duplicate: transakcia <tx_id> je v zozname dvakrát"
+}
