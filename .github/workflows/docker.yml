@@ -25,7 +25,7 @@ jobs:
   build:
     name: docker build (image smoke)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +33,8 @@ jobs:
         run: docker build -t myhsn-node:ci .
 
       - name: Verify the binary is in the image
+        # NOTE: deliberately NO `myhsn-node --help` smoke run — the node ignores
+        # --help and starts the server (never exits), which hung this step until
+        # the job timeout. `test -x` below confirms the binary is present + executable.
         run: |
-          docker run --rm --entrypoint /usr/local/bin/myhsn-node myhsn-node:ci --help >/dev/null 2>&1 || true
           docker run --rm --entrypoint sh myhsn-node:ci -c "test -x /usr/local/bin/myhsn-node && echo 'myhsn-node present'"
