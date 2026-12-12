@@ -163,6 +163,13 @@ open) — you solve both now:
    reachable from outside only through Caddy (HTTPS). Do not modify the
    original `docker-compose.yml`: an update would overwrite your change
    (step K9).
+6. On a machine where another MyHood node already runs (container-name or
+   port-8123 collision), use an isolated project: run every compose
+   command (K5–K9) with `-p <name>` (e.g. `docker compose -p myfamily
+   up -d --build`) and override the host port in `docker-compose.override.yml`
+   via `!reset` (without it compose merges the port lists and also binds
+   the base port 8123); the K8 backup volume is then named
+   `<name>_myhsn-data`.
 
 ### K5. Start and register
 

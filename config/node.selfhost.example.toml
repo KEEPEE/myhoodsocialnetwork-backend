@@ -24,7 +24,8 @@ data_dir = "/data"
 # reverse proxy instead.
 [web]
 # Directory the node serves static files from; SPA fallback to index.html.
-# API stays at /api/... on the same origin (no CORS needed).
+# API lives at the ROOT paths on the same origin (/register, /healthz,
+# /channels…) — there is no /api/ prefix (no CORS needed).
 root = "/srv/myhsn-web"
 
 # --- HTTP layer: CORS / WebSocket Origin allow-list -------------------------

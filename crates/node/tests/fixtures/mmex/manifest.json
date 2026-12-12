@@ -137,7 +137,7 @@
       "file": "android.mmb",
       "spec_summary": "DB vytvorena v Android MMEX (emulator, doc 787) - doc 1019 §7 bod 7",
       "status": "slot",
-      "reason": "DOSLOVNE: MMEX lab host spusta len desktopove buildy (Linux .deb, Windows portable pod Wine). Android MMEX by vyzadoval vlastny Android emulator s KVM a stiahnutie APK; na lab hosti bezia cudzie emulator kontajnery (astreadradio-emulator, myinventory-emulator), na ktore sa podla pravidiel nesmie siahat, a vlastny emulator sa v tomto behu nepripravoval. Falosnu DB nepiseme.",
+      "reason": "DOSLOVNE: MMEX lab host spusta len desktopove buildy (Linux .deb, Windows portable pod Wine). Android MMEX by vyzadoval vlastny Android emulator s KVM a stiahnutie APK; na lab hosti bezia cudzie emulator kontajnery (iné emulátorové kontajnery), na ktore sa podla pravidiel nesmie siahat, a vlastny emulator sa v tomto behu nepripravoval. Falosnu DB nepiseme.",
       "question_for_owner": "Mam pridat do MMEX labu vlastny Android emulator (kontajner s KVM, ~4-6 GB RAM) a MMEX APK z oficialneho release, alebo vyrobit android.mmb na Mac mini podla interného návodu?",
       "expected": {
         "user_version": null,

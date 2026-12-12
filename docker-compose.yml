@@ -16,7 +16,9 @@ services:
       context: .
       dockerfile: Dockerfile
     image: myhsn-node:latest
-    container_name: myhsn-node
+    # No container_name on purpose: compose derives it from the project
+    # (<project>-node-1), so a second node on the same machine never
+    # collides with this one. Use `docker compose -p <name>` to isolate.
     restart: unless-stopped
 
     ports:

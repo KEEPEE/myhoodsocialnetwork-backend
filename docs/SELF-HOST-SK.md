@@ -162,6 +162,12 @@ port 80 bol otvorený) — oboje vyriešis teraz:
 5. Port **8123 do routera nepresmerúvaj** — von bude uzol dostupný len
    cez Caddy (HTTPS). Pôvodný `docker-compose.yml` nemodifikuj: pri
    aktualizácii by sa tvoja úprava prepísala (krok K9).
+6. Na stroji, kde už beží iný MyHood uzol (kolízia názvu kontajnera alebo
+   portu 8123), použij izolovaný projekt: všetky compose príkazy (K5–K9)
+   spúšťaj s `-p <meno>` (napr. `docker compose -p myrodina up -d --build`)
+   a iný host port v `docker-compose.override.yml` prepíš cez `!reset`
+   (compose bez neho zlučuje zoznamy portov a priradí aj base port 8123);
+   meno volume zálohy z K8 sa potom volá `<meno>_myhsn-data`.
 
 ### K5. Štart a registrácia
 
