@@ -90,6 +90,6 @@ mean a lot — every contribution helps keep the project moving. 🙏
 
 Pay via Revolut: [revolut.me/michal4zvc](https://revolut.me/michal4zvc)
 
-<p align="center">
+<div align="center">
   <a href="https://revolut.me/michal4zvc"><img src="docs/revolut-qr.png" alt="Revolut QR code" width="180"></a>
-</p>
+</div>
